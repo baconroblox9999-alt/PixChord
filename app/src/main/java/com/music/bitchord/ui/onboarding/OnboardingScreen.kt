@@ -41,8 +41,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,39 +117,18 @@ fun OnboardingScreen(
         if (signedIn && page == PAGE_CONNECT) onFinish()
     }
 
-    // The mesh never settles on one palette: each crossfade is as long as the
-    // hold, so one runs straight into the next.
-    val palette = cyclingMeshPalette(if (page == PAGE_NAME) WelcomeMeshPalettes else ConnectPalettes)
-
+    // PixChord: flat Material 3 surface. The BitChord cycling mesh gradient
+    // and its scrim are gone — the page is theme background + colour roles,
+    // with the dynamic palette doing the expressive work.
     Box(
         modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(MaterialTheme.colorScheme.background)
             // Swallows every touch the pages don't, so nothing reaches the app
             // laid out underneath — and a tap on the backdrop puts the keyboard
             // away, which is where a thumb goes to dismiss one.
             .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
     ) {
-        MeshGradientBackground(
-            palette = palette,
-            trackKey = page,
-            continuous = true,
-            driftMillis = 6_000,
-            colorFadeMillis = MESH_CYCLE_MILLIS,
-        )
-        // The mesh carries its own light scrim for a player's controls; two
-        // full-width buttons and a paragraph want the foot of it a shade deeper.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.05f),
-                        0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.45f),
-                    ),
-                ),
-        )
 
         AnimatedContent(
             targetState = page,
@@ -219,11 +201,22 @@ private fun ColumnScope.NamePage(
     ) {
         Column {
             Spacer(Modifier.height(56.dp))
-            Image(
-                painter = painterResource(Res.drawable.ic_logo),
-                contentDescription = null,
-                modifier = Modifier.size(width = 46.dp, height = 30.dp),
-            )
+            // PixChord mark: three equaliser bars in the theme primary,
+            // replacing BitChord's wave logo.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(16.dp, 30.dp, 22.dp).forEach { barHeight ->
+                    Box(
+                        Modifier
+                            .width(8.dp)
+                            .height(barHeight)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
         }
     }
     Spacer(Modifier.height(24.dp))
@@ -235,7 +228,7 @@ private fun ColumnScope.NamePage(
         text = stringResource(R.string.onboarding_name_prompt),
         style = MaterialTheme.typography.titleMedium,
         fontSize = 17.sp,
-        color = Color.White.copy(alpha = 0.78f),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp),
     )
     Spacer(Modifier.height(12.dp))
@@ -244,7 +237,7 @@ private fun ColumnScope.NamePage(
     Text(
         text = stringResource(R.string.onboarding_name_footer),
         style = MaterialTheme.typography.bodyMedium,
-        color = Color.White.copy(alpha = 0.55f),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp),
     )
     Spacer(Modifier.height(28.dp))
@@ -273,7 +266,7 @@ private fun ColumnScope.ConnectPage(
         style = MaterialTheme.typography.bodyLarge,
         fontSize = 17.sp,
         lineHeight = 23.sp,
-        color = Color.White.copy(alpha = 0.72f),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
     Spacer(Modifier.weight(1f))
@@ -299,70 +292,45 @@ private fun ColumnScope.ConnectPage(
     Spacer(Modifier.height(16.dp))
 }
 
-/** Replay's heading, scaled up: the one line each page exists to say. */
+/** The one line each page exists to say, in the Material 3 display scale. */
 @Composable
 private fun Title(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.displayLarge.copy(
-            fontSize = 40.sp,
+        style = MaterialTheme.typography.displaySmall.copy(
+            fontWeight = FontWeight.Bold,
             lineHeight = 44.sp,
-            letterSpacing = (-1.2).sp,
         ),
-        color = Color.White,
+        color = MaterialTheme.colorScheme.onBackground,
     )
 }
 
 /**
- * The name, set in the heading's own face and weight so what you type reads
- * as part of the page rather than a form on top of it.
+ * PixChord: a standard Material 3 outlined text field with the expressive
+ * extra-large corner shape (replaces BitChord's frosted capsule field).
  */
 @Composable
 private fun NameField(value: String, onValueChange: (String) -> Unit, onDone: () -> Unit) {
-    val style = MaterialTheme.typography.displayLarge.copy(
-        fontSize = 26.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.6).sp,
-        color = Color.White,
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        shape = MaterialTheme.shapes.extraLarge,
+        placeholder = { Text(stringResource(R.string.onboarding_name_hint)) },
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Words,
+            autoCorrectEnabled = false,
+            imeAction = ImeAction.Next,
+        ),
+        keyboardActions = KeyboardActions(onNext = { onDone() }),
+        modifier = Modifier.fillMaxWidth(),
     )
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .padding(horizontal = 24.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (value.isEmpty()) {
-            Text(
-                text = stringResource(R.string.onboarding_name_hint),
-                style = style,
-                color = Color.White.copy(alpha = 0.38f),
-                maxLines = 1,
-            )
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = style,
-            cursorBrush = SolidColor(Color.White),
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Words,
-                autoCorrectEnabled = false,
-                imeAction = ImeAction.Next,
-            ),
-            keyboardActions = KeyboardActions(onNext = { onDone() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
 }
 
 /**
- * A full-width capsule. Primary is white on the mesh, the way Apple Music's
- * own welcome sheet does it; secondary is the same shape in frosted white, so
- * the pair reads as a choice rather than a button and an afterthought.
+ * PixChord: a full-width Material 3 button. Primary actions are filled
+ * [Button]s, secondary actions are [FilledTonalButton]s — both fully rounded
+ * in the expressive corner scale (replaces BitChord's frosted capsules).
  */
 @Composable
 private fun PillButton(
@@ -372,30 +340,7 @@ private fun PillButton(
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(stiffness = 900f), label = "pillScale")
-    val alpha by animateFloatAsState(if (enabled) 1f else 0.4f, tween(180), label = "pillAlpha")
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                this.alpha = alpha
-            }
-            .clip(CircleShape)
-            .background(if (primary) Color.White else Color.White.copy(alpha = 0.16f))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick,
-            ),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val content: @Composable () -> Unit = {
         if (leading != null) {
             leading()
             Spacer(Modifier.width(10.dp))
@@ -405,10 +350,17 @@ private fun PillButton(
             style = MaterialTheme.typography.titleMedium,
             fontSize = 17.sp,
             fontWeight = FontWeight.W700,
-            color = if (primary) Color.Black else Color.White,
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
+    }
+    val modifier = Modifier
+        .fillMaxWidth()
+        .height(56.dp)
+    if (primary) {
+        Button(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
+    } else {
+        FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
     }
 }
 
@@ -418,14 +370,14 @@ private fun BackButton(onClick: () -> Unit) {
         Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.16f))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = BitChordIcons.ChevronRight,
             contentDescription = stringResource(R.string.onboarding_back),
-            tint = Color.White,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .size(18.dp)
                 .graphicsLayer { scaleX = -1f },
