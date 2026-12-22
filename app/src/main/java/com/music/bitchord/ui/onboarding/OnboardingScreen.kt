@@ -3,7 +3,11 @@ package com.music.bitchord.ui.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -13,6 +17,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +25,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -38,6 +44,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,7 +65,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -191,36 +203,112 @@ private fun ColumnScope.NamePage(
     onNameChange: (String) -> Unit,
     onNext: () -> Unit,
 ) {
-    // With the keyboard up there is room for the title or the logo, not both;
-    // the title is the one that says where you are.
+    // PixChord setup, cloned from PixelPlayerOSS's WelcomePage layout:
+    // centred "Welcome to" + app name in primary, a version pill, then the
+    // hero art card with the animated sine line along its foot. The BitChord
+    // mesh-gradient hero and wave logo are gone.
     val keyboardUp = WindowInsets.isImeVisible
     AnimatedVisibility(
         visible = !keyboardUp,
         enter = fadeIn() + expandVertically(),
         exit = fadeOut() + shrinkVertically(),
     ) {
-        Column {
-            Spacer(Modifier.height(56.dp))
-            // PixChord mark: three equaliser bars in the theme primary,
-            // replacing BitChord's wave logo.
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = stringResource(R.string.pixchord_setup_welcome_prefix),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.app_name),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = 42.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                ),
+            )
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
-                listOf(16.dp, 30.dp, 22.dp).forEach { barHeight ->
-                    Box(
-                        Modifier
-                            .width(8.dp)
-                            .height(barHeight)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
+                Text(
+                    text = stringResource(R.string.pixchord_setup_alpha_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            // Hero art card (PixelPlayer: rounded art box with a sine wave
+            // animated along its bottom edge).
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.9f)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(22.dp, 42.dp, 62.dp, 44.dp, 26.dp).forEach { barHeight ->
+                        Box(
+                            Modifier
+                                .width(10.dp)
+                                .height(barHeight)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onPrimaryContainer),
+                        )
+                    }
+                }
+                val wave = rememberInfiniteTransition(label = "pixchordSetupWave")
+                val phase by wave.animateFloat(
+                    initialValue = 0f,
+                    targetValue = (2 * PI).toFloat(),
+                    animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
+                    label = "pixchordSetupWavePhase",
+                )
+                val waveColor = MaterialTheme.colorScheme.primary
+                Canvas(
+                    Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .height(36.dp)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    val midY = size.height / 2f
+                    var prev = Offset(0f, midY + sin(phase.toDouble()).toFloat() * 6f)
+                    var x = 0f
+                    while (x <= size.width) {
+                        val y = midY + sin(phase + x / size.width * (2 * PI * 3.5)).toFloat() * 6f
+                        val cur = Offset(x, y)
+                        drawLine(waveColor, prev, cur, strokeWidth = 5f, cap = StrokeCap.Round)
+                        prev = cur
+                        x += 10f
+                    }
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.onboarding_title),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     Spacer(Modifier.height(24.dp))
-    Title(stringResource(R.string.onboarding_title))
 
     Spacer(Modifier.weight(1f))
 
