@@ -724,7 +724,11 @@ private const val LOGO_ASPECT = 730f / 484f
 /** Home's section headings, big and bold as on Apple Music's Home. */
 @Composable
 private fun largeSectionTitleStyle(): TextStyle =
-    MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp)
+    MaterialTheme.typography.headlineSmall.copy(
+        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+    )
 
 /**
  * Whether Home's section headings show the feed's subtitle line under them.

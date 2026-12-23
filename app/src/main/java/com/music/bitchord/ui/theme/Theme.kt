@@ -58,6 +58,68 @@ private val LightColors = lightColorScheme(
 )
 
 /**
+ * PixChord's fixed PixelPlayer-style palette: deep navy surfaces with bright
+ * cyan primary (the setup/home screenshots' blues), in dark and light.
+ * Replaces both BitChord's monochrome scheme and wallpaper dynamic colour —
+ * PixChord looks the same on every phone.
+ */
+private val PixDarkColors = darkColorScheme(
+    primary = Color(0xFF35B6F2),
+    onPrimary = Color(0xFF002A3D),
+    primaryContainer = Color(0xFF0E4A63),
+    onPrimaryContainer = Color(0xFFD6F0FF),
+    secondary = Color(0xFF7FB2CC),
+    onSecondary = Color(0xFF00344D),
+    secondaryContainer = Color(0xFF123B4F),
+    onSecondaryContainer = Color(0xFFCDEBFF),
+    tertiary = Color(0xFFB79CFF),
+    onTertiary = Color(0xFF2A1650),
+    tertiaryContainer = Color(0xFF3E2A6B),
+    onTertiaryContainer = Color(0xFFEAD9FF),
+    background = Color(0xFF06202E),
+    onBackground = Color(0xFFEAF6FF),
+    surface = Color(0xFF06202E),
+    onSurface = Color(0xFFEAF6FF),
+    surfaceVariant = Color(0xFF12384C),
+    onSurfaceVariant = Color(0xFF9FC3D9),
+    surfaceContainerLowest = Color(0xFF04161F),
+    surfaceContainerLow = Color(0xFF082A3C),
+    surfaceContainer = Color(0xFF0B3347),
+    surfaceContainerHigh = Color(0xFF103A52),
+    surfaceContainerHighest = Color(0xFF16455F),
+    outline = Color(0xFF2E5F7A),
+    outlineVariant = Color(0xFF1E4A63),
+)
+
+private val PixLightColors = lightColorScheme(
+    primary = Color(0xFF00619E),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFCDEBFF),
+    onPrimaryContainer = Color(0xFF00344D),
+    secondary = Color(0xFF47687C),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD9E8F2),
+    onSecondaryContainer = Color(0xFF06202E),
+    tertiary = Color(0xFF6750A4),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFEADDFF),
+    onTertiaryContainer = Color(0xFF2A1650),
+    background = Color(0xFFF3F9FC),
+    onBackground = Color(0xFF06202E),
+    surface = Color(0xFFF3F9FC),
+    onSurface = Color(0xFF06202E),
+    surfaceVariant = Color(0xFFD9E8F2),
+    onSurfaceVariant = Color(0xFF47687C),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFEAF4FA),
+    surfaceContainer = Color(0xFFE1EFF7),
+    surfaceContainerHigh = Color(0xFFD9E8F2),
+    surfaceContainerHighest = Color(0xFFCFE2EE),
+    outline = Color(0xFFB9D2E2),
+    outlineVariant = Color(0xFFCFE2EE),
+)
+
+/**
  * SF Pro Display, the face Apple Music itself is set in, drawn one weight
  * lighter than it is asked for.
  *
@@ -246,16 +308,10 @@ fun BitChordTheme(
     // PixChord: dynamic colour from the wallpaper (Android 12+) — the tonal
     // palette follows the Pixel's own Material You palette instead of
     // BitChord's monochrome black/white scheme.
-    val context = LocalContext.current
-    val dynamicScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && darkTheme ->
-            dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            dynamicLightColorScheme(context)
-        else -> null
-    }
+    // PixChord: fixed PixelPlayer navy/cyan palette in both modes (no
+    // wallpaper dynamic colour, no BitChord monochrome scheme).
     MaterialTheme(
-        colorScheme = dynamicScheme ?: if (darkTheme) DarkColors else LightColors,
+        colorScheme = if (darkTheme) PixDarkColors else PixLightColors,
         shapes = PixChordShapes,
         // PixChord: one Google font everywhere (Google Sans Flex, rounded),
         // no font customisation. [font]/[isPersian] are accepted for call-site
