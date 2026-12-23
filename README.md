@@ -85,5 +85,10 @@ GPL-3.0, following BitChord, PixelPlayerOSS and Metrolist. See `LICENSE`.
 
 ## Status
 
-v1.0-alpha: first public test build. The Liquid Glass removal, Material 3
-restyle and predictive-back enablement are in; expect rough edges.
+v1.1-alpha (latest release): the setup screen now follows PixelPlayerOSS's
+welcome layout, settings use PixelPlayer-style sections with Material 3
+switches, the theme uses wallpaper dynamic colour with expressive shapes,
+and all user-facing strings say PixChord. Liquid Glass removal and
+predictive back from v1.0-alpha remain. Expect rough edges — home, player
+and library layouts are BitChord's, re-themed through the Material 3
+colour/shape system rather than redrawn screen by screen.
