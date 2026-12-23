@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.music.bitchord.ui.components.IosSwitch
@@ -145,6 +146,10 @@ fun SourcesScreen(
 
     /** Last known reachability per source, filled in as the probes come back. */
     val health = remember { mutableStateMapOf<String, SourceHealth>() }
+
+    // PixChord: manual re-check — bumped by the button under the title so
+    // the probe pass below runs again on demand.
+    var checkTick by remember { mutableIntStateOf(0) }
     val losslessOutput by LosslessOutput.state.collectAsStateWithLifecycle()
 
     // Every source that has a server to reach is probed, so an addon gets a
@@ -157,7 +162,7 @@ fun SourcesScreen(
             "${it.id}@${it.baseUrl}@${it.checkValidLossless}@" +
                 "${it.proxy.mode}@${it.proxy.protocol}@${it.proxy.host}@${it.proxy.port}@" +
                 "${it.proxy.username}@${it.proxy.password.isNotEmpty()}"
-        } + "@${losslessOutput.capable}"
+        } + "@${losslessOutput.capable}@$checkTick"
     LaunchedEffect(probeKey) {
         configs.filter { it.kind.needsServer && it.isComplete && !it.awaitsLosslessOutput }.forEach { config ->
             val source = SourceRegistry.instance(config.id) ?: return@forEach
@@ -209,6 +214,21 @@ fun SourcesScreen(
             .padding(contentPadding),
     ) {
         SettingsPageTitle(stringResource(R.string.source))
+
+        // PixChord: explicit re-probe — clears the last health results and
+        // re-runs the reachability pass above for every configured source.
+        Button(
+            onClick = {
+                health.clear()
+                checkTick++
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 8.dp),
+        ) {
+            Text(stringResource(R.string.pixchord_sources_recheck))
+        }
 
         SettingsGroup(
             header = stringResource(R.string.sources_order_header),

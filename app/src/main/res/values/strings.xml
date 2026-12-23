@@ -19,6 +19,10 @@
     <string name="pixchord_setup_finish_title">All Set!</string>
     <string name="pixchord_setup_finish_body">You\'re ready to enjoy your music.</string>
     <string name="pixchord_setup_step">Step %1$d of %2$d</string>
+    <string name="pixchord_sources_group_title">Music Sources</string>
+    <string name="pixchord_sources_entry_title">Music Sources</string>
+    <string name="pixchord_sources_entry_subtitle">%1$d active · %2$d addons</string>
+    <string name="pixchord_sources_recheck">Check sources again</string>
     <string name="playback_channel_name">Now playing</string>
     <string name="download_channel_name">Downloads</string>
     <string name="download_channel_description">Songs being saved to your Music folder</string>
