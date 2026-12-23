@@ -1,9 +1,9 @@
 name: Deploy backend
 
+# PixChord fork: manual only. The deploy job needs this fork's own Oracle VM
+# secrets (ORACLE_DEPLOY_KEY / ORACLE_HOST / ORACLE_KNOWN_HOSTS); until those
+# are configured a push-triggered deploy can only fail on an empty host.
 on:
-  push:
-    branches: [main]
-    paths: ['backend/**', '.github/workflows/deploy-backend.yml']
   workflow_dispatch:
 
 concurrency:
