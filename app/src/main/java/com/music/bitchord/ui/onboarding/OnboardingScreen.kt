@@ -428,27 +428,39 @@ private fun PillButton(
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
 ) {
-    val content: @Composable () -> Unit = {
-        if (leading != null) {
-            leading()
-            Spacer(Modifier.width(10.dp))
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.W700,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-    }
     val modifier = Modifier
         .fillMaxWidth()
         .height(56.dp)
     if (primary) {
-        Button(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
+        Button(onClick = onClick, enabled = enabled, modifier = modifier) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.W700,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
     } else {
-        FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
+        FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.W700,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
     }
 }
 
