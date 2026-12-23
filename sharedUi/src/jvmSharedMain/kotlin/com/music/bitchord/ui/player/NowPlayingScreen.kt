@@ -2788,7 +2788,11 @@ fun NowPlayingScreen(
                 // have no sleeve for a mesh to carry on from.
                 val legacyMeshBackdrop = !tabletArtworkBackdrop && !spotifyCanvasPresentation &&
                     playerTheme == PlayerTheme.LEGACY
-                val artworkMeshBackdrop = !tabletArtworkBackdrop && playerTheme == PlayerTheme.DEFAULT
+                // PixChord: flat blurred-artwork backdrop (PixelPlayer/Metrolist
+                // style) instead of BitChord's animated mesh gradient. The
+                // full-artwork-blur layer below already crossfades in over
+                // this spot, so disabling the mesh leaves that as the backdrop.
+                val artworkMeshBackdrop = false
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&

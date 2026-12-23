@@ -208,7 +208,9 @@ fun BitChordTheme(
         typography = when {
             isPersian -> VazirmatnTypography
             font == AppFont.LEGACY -> LegacyTypography
-            else -> BitChordTypography
+            // PixChord: stock Material 3 type scale (system font, as on
+            // Pixel / PixelPlayer / Metrolist) instead of BitChord's SF Pro.
+            else -> Typography()
         },
         content = content,
     )
