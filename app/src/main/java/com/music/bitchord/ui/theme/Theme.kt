@@ -308,10 +308,21 @@ fun BitChordTheme(
     // PixChord: dynamic colour from the wallpaper (Android 12+) — the tonal
     // palette follows the Pixel's own Material You palette instead of
     // BitChord's monochrome black/white scheme.
-    // PixChord: fixed PixelPlayer navy/cyan palette in both modes (no
-    // wallpaper dynamic colour, no BitChord monochrome scheme).
+    // PixChord: wallpaper dynamic colour is the base scheme (Material You,
+    // as on Pixel), with the fixed navy/cyan Pix palettes as the pre-API31
+    // fallback. The player additionally tints itself from the playing
+    // artwork's own palette (Metrolist style) through its ambient layers.
+    val context = LocalContext.current
+    val scheme = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && darkTheme ->
+            dynamicDarkColorScheme(context)
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            dynamicLightColorScheme(context)
+        darkTheme -> PixDarkColors
+        else -> PixLightColors
+    }
     MaterialTheme(
-        colorScheme = if (darkTheme) PixDarkColors else PixLightColors,
+        colorScheme = scheme,
         shapes = PixChordShapes,
         // PixChord: one Google font everywhere (Google Sans Flex, rounded),
         // no font customisation. [font]/[isPersian] are accepted for call-site
