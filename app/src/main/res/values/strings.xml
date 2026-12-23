@@ -1,7 +1,8 @@
 <resources>
     <string name="app_name">PixChord</string>
     <string name="pixchord_setup_welcome_prefix">Welcome to</string>
-    <string name="pixchord_setup_alpha_label">v1.1-alpha</string>
+    <string name="pixchord_setup_alpha_label">β Beta</string>
+    <string name="pixchord_setup_lets_go">Let\'s Go!</string>
     <string name="playback_channel_name">Now playing</string>
     <string name="download_channel_name">Downloads</string>
     <string name="download_channel_description">Songs being saved to your Music folder</string>

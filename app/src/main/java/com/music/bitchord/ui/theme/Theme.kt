@@ -18,8 +18,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -128,6 +130,56 @@ private val LegacyTypography = Typography(
 ).withFamily(SFProDisplayLegacy)
 
 /**
+ * PixChord's single typeface: Google Sans Flex (the Pixel font family) at
+ * ROND 100 — the rounded cut PixelPlayerOSS ships as its RoundedSans. There
+ * is no font choice in PixChord: this family, at every weight, everywhere.
+ * (Side-loaded from PixelPlayerOSS's bundled `gflex_variable.ttf`, GPL-3.0.)
+ */
+@OptIn(ExperimentalTextApi::class)
+val PixChordSans = FontFamily(
+    Font(
+        resId = R.font.pixchord_sans_flex,
+        weight = FontWeight.Light,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(FontWeight.Light.weight),
+            FontVariation.Setting("ROND", 100f),
+        ),
+    ),
+    Font(
+        resId = R.font.pixchord_sans_flex,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(FontWeight.Normal.weight),
+            FontVariation.Setting("ROND", 100f),
+        ),
+    ),
+    Font(
+        resId = R.font.pixchord_sans_flex,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(FontWeight.Medium.weight),
+            FontVariation.Setting("ROND", 100f),
+        ),
+    ),
+    Font(
+        resId = R.font.pixchord_sans_flex,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(FontWeight.SemiBold.weight),
+            FontVariation.Setting("ROND", 100f),
+        ),
+    ),
+    Font(
+        resId = R.font.pixchord_sans_flex,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(FontWeight.Bold.weight),
+            FontVariation.Setting("ROND", 100f),
+        ),
+    ),
+)
+
+/**
  * Vazirmatn for Persian UI, where SF Pro Display lacks Arabic-script glyphs.
  * Letter spacing stays at 0 so cursive Persian letters stay joined cleanly.
  */
@@ -205,13 +257,11 @@ fun BitChordTheme(
     MaterialTheme(
         colorScheme = dynamicScheme ?: if (darkTheme) DarkColors else LightColors,
         shapes = PixChordShapes,
-        typography = when {
-            isPersian -> VazirmatnTypography
-            font == AppFont.LEGACY -> LegacyTypography
-            // PixChord: stock Material 3 type scale (system font, as on
-            // Pixel / PixelPlayer / Metrolist) instead of BitChord's SF Pro.
-            else -> Typography()
-        },
+        // PixChord: one Google font everywhere (Google Sans Flex, rounded),
+        // no font customisation. [font]/[isPersian] are accepted for call-site
+        // compatibility and deliberately ignored; scripts the rounded face
+        // lacks (e.g. Arabic) fall back to the system font per-glyph.
+        typography = BitChordTypography.withFamily(PixChordSans),
         content = content,
     )
 }

@@ -53,6 +53,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -213,19 +215,19 @@ private fun ColumnScope.NamePage(
         exit = fadeOut() + shrinkVertically(),
     ) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.Start,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Spacer(Modifier.height(24.dp))
             Text(
                 text = stringResource(R.string.pixchord_setup_welcome_prefix),
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Start,
                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = stringResource(R.string.app_name),
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Start,
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontSize = 42.sp,
                     fontWeight = FontWeight.Bold,
@@ -235,6 +237,7 @@ private fun ColumnScope.NamePage(
             Spacer(Modifier.height(12.dp))
             Box(
                 Modifier
+                    .align(Alignment.CenterHorizontally)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -247,30 +250,21 @@ private fun ColumnScope.NamePage(
                 )
             }
             Spacer(Modifier.height(20.dp))
-            // Hero art card (PixelPlayer: rounded art box with a sine wave
-            // animated along its bottom edge).
+            // Hero art (PixelPlayer's welcome illustration, copied under
+            // GPL-3.0) with the sine wave animated along its bottom edge.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.9f)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .clip(RoundedCornerShape(28.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    listOf(22.dp, 42.dp, 62.dp, 44.dp, 26.dp).forEach { barHeight ->
-                        Box(
-                            Modifier
-                                .width(10.dp)
-                                .height(barHeight)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onPrimaryContainer),
-                        )
-                    }
-                }
+                Image(
+                    painter = androidx.compose.ui.res.painterResource(R.drawable.welcome_art),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 val wave = rememberInfiniteTransition(label = "pixchordSetupWave")
                 val phase by wave.animateFloat(
                     initialValue = 0f,
@@ -328,12 +322,45 @@ private fun ColumnScope.NamePage(
         modifier = Modifier.padding(horizontal = 4.dp),
     )
     Spacer(Modifier.height(28.dp))
-    PillButton(
-        label = stringResource(R.string.onboarding_next),
-        onClick = onNext,
-        enabled = name.isNotBlank(),
-        primary = true,
-    )
+    // PixelPlayer's setup bottom bar: a tonal sheet with the action label
+    // at the start and one big circular arrow button at the end.
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.pixchord_setup_lets_go),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (name.isNotBlank()) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                    )
+                    .clickable(enabled = name.isNotBlank()) { onNext() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = BitChordIcons.ChevronRight,
+                    contentDescription = stringResource(R.string.onboarding_next),
+                    tint = if (name.isNotBlank()) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+    }
     Spacer(Modifier.height(16.dp))
 }
 
