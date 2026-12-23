@@ -76,6 +76,11 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Upgrade
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.ui.haptics.Haptic
@@ -1441,11 +1446,13 @@ private fun BitChordApp(
     val openedFileLabel = stringResource(R.string.opened_file)
     val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, searchLabel) {
         listOf(
-            BottomTab(homeLabel, BitChordIcons.Home),
-            BottomTab(exploreLabel, BitChordIcons.TabExplore),
-            BottomTab(radioLabel, BitChordIcons.TabRadio),
-            BottomTab(libraryLabel, BitChordIcons.TabLibrary),
-            BottomTab(searchLabel, BitChordIcons.TabSearch),
+            // PixChord: Material Rounded tab glyphs (Pixel/Metrolist look)
+            // instead of BitChord's SF-symbol tab icons.
+            BottomTab(homeLabel, Icons.Rounded.Home),
+            BottomTab(exploreLabel, Icons.Rounded.Explore),
+            BottomTab(radioLabel, Icons.Rounded.Radio),
+            BottomTab(libraryLabel, Icons.Rounded.LibraryMusic),
+            BottomTab(searchLabel, Icons.Rounded.Search),
         )
     }
 
