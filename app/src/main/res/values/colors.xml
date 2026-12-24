@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Từ bản gốc BitChord (app/src/main/res/values/colors.xml): các drawable
+         ic_auto_* chép sang dùng màu này cho nét vẽ trạng thái. -->
+    <color name="bitchord_red">#FFFA233B</color>
+    <color name="bitchord_red_light">#FFFB5C74</color>
+</resources>
