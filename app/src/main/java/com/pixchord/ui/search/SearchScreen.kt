@@ -170,7 +170,7 @@ fun SearchScreen() {
                             MoodShelfShelf(shelf)
                         }
                     }
-                    items(moods, key = { it.title }) { section ->
+                    items(moods.withIndex().toList(), key = { (index, _) -> "mood-$index" }) { (_, section) ->
                         Column {
                             Text(
                                 text = section.title,
@@ -341,7 +341,7 @@ private fun MoodShelfShelf(shelf: HomeShelf) {
         }
         Spacer(Modifier.height(10.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(shelf.items, key = { it.title + (it.videoId ?: it.browseId ?: "") }) { item: ShelfItem ->
+            items(shelf.items.withIndex().toList(), key = { (index, _) -> "mood-item-$index" }) { (_, item) ->
                 Column(Modifier.width(160.dp)) {
                     AsyncImage(
                         model = item.thumbnailUrl,

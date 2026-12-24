@@ -167,7 +167,7 @@ fun HomeScreen(onOpenSearch: () -> Unit) {
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
-                    items(current.shelves, key = { it.title }) { shelf ->
+                    items(current.shelves.withIndex().toList(), key = { (index, _) -> "shelf-$index" }) { (_, shelf) ->
                         HomeShelfSection(shelf)
                     }
                 }
@@ -213,7 +213,7 @@ private fun HomeShelfSection(shelf: HomeShelf) {
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(shelf.items, key = { it.title + (it.videoId ?: it.browseId ?: "") }) { item ->
+                    items(shelf.items.withIndex().toList(), key = { (index, _) -> "card-$index" }) { (_, item) ->
                         ShelfCard(item)
                     }
                 }
