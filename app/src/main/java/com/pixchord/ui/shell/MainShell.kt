@@ -55,6 +55,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pixchord.R
+import com.pixchord.ui.home.HomeScreen
+import com.pixchord.ui.search.SearchScreen
 
 @Composable
 fun MainShell() {
@@ -90,8 +92,8 @@ fun MainShell() {
                 .padding(padding),
         ) {
             when (tab) {
-                0 -> HomePlaceholder()
-                1 -> SearchPlaceholder()
+                0 -> HomeScreen(onOpenSearch = { tab = 1 })
+                1 -> SearchScreen()
                 else -> LibraryPlaceholder()
             }
         }

@@ -51,4 +51,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("io.coil-kt.coil3:coil-compose:3.0.4")
+    // Feature/data engine ported from BitChord (Step C): InnerTube,
+    // sources/addons, downloads, lyrics. UI lives in this module now.
+    implementation(project(":shared"))
 }

@@ -1,0 +1,378 @@
+package com.pixchord.ui.search
+
+/*
+ * PixChord Search — layout ported from Metrolist (MetrolistGroup/Metrolist:
+ * androidApp/src/main/kotlin/com/metrolist/android/ui/screens/
+ * SearchScreen.kt + viewmodels/SearchViewModel.kt), wired to BitChord's
+ * :shared YtMusicRepository (searchPage / moodAndGenres / moodGenreShelves).
+ *
+ * Explore lives here (per the approved mapping): with an empty query the
+ * mood/genre sections from moodAndGenres() are shown; tapping one loads
+ * its shelves inline. Tapping a result wires to the player in the Player
+ * pass (Step C2) — rows are not yet clickable in this pass.
+ */
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.model.BrowseItem
+import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.MoodGenre
+import com.music.bitchord.data.model.MoodGenreSection
+import com.music.bitchord.data.model.SearchFilter
+import com.music.bitchord.data.model.SearchResult
+import com.music.bitchord.data.model.ShelfItem
+import kotlinx.coroutines.delay
+
+@Composable
+fun SearchScreen() {
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(SearchFilter.ALL) }
+    var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var moods by remember { mutableStateOf<List<MoodGenreSection>>(emptyList()) }
+    var moodShelves by remember { mutableStateOf<List<HomeShelf>>(emptyList()) }
+    var moodTitle by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        moods = YtMusicRepository.moodAndGenres().getOrNull().orEmpty()
+    }
+
+    LaunchedEffect(query, filter) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            results = emptyList()
+            error = null
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        error = null
+        delay(400)
+        val result = YtMusicRepository.searchPage(q, filter)
+        result.onSuccess { results = it.rows }
+            .onFailure { error = it.message ?: "Search failed" }
+        loading = false
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Text(
+            text = "Search",
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(14.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            shape = MaterialTheme.shapes.extraLarge,
+            placeholder = { Text("Search PixChord") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(SearchFilter.entries.filter { it != SearchFilter.LIBRARY }) { item ->
+                val selected = filter == item
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.secondaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainer,
+                        )
+                        .clickable { filter = item }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        when {
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            error != null -> Text(
+                text = error ?: "",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            query.isBlank() -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                ) {
+                    if (moodTitle != null) {
+                        item(key = "mood-selected") {
+                            Text(
+                                text = moodTitle ?: "",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                        items(moodShelves, key = { "mood:" + it.title }) { shelf ->
+                            MoodShelfShelf(shelf)
+                        }
+                    }
+                    items(moods, key = { it.title }) { section ->
+                        Column {
+                            Text(
+                                text = section.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(section.items, key = { it.browseId }) { mood ->
+                                    MoodCard(
+                                        mood = mood,
+                                        onClick = {
+                                            moodTitle = mood.title
+                                            moodShelves = emptyList()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                // Selecting a mood above loads its shelves via the effect below.
+                LaunchedMoodLoader(moodTitle, moods) { shelves ->
+                    moodShelves = shelves
+                }
+            }
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(results, key = { resultKey(it) }) { result ->
+                    SearchResultRow(result)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LaunchedMoodLoader(
+    moodTitle: String?,
+    moods: List<MoodGenreSection>,
+    onLoaded: (List<HomeShelf>) -> Unit,
+) {
+    LaunchedEffect(moodTitle) {
+        val mood = moodTitle ?: return@LaunchedEffect
+        val item = moods.flatMap { it.items }.firstOrNull { it.title == mood } ?: return@LaunchedEffect
+        val shelves = YtMusicRepository.moodGenreShelves(item.browseId, item.params).getOrNull().orEmpty()
+        onLoaded(shelves)
+    }
+}
+
+private fun resultKey(result: SearchResult): String = when (result) {
+    is SearchResult.TopTrack -> "top:" + result.song.videoId
+    is SearchResult.Track -> "track:" + result.song.videoId
+    is SearchResult.Browse -> "browse:" + result.item.browseId + result.item.title
+}
+
+@Composable
+private fun SearchResultRow(result: SearchResult) {
+    val (thumb, title, subtitle) = when (result) {
+        is SearchResult.TopTrack -> Triple(
+            result.song.thumbnailUrl,
+            result.song.title,
+            result.song.artist,
+        )
+        is SearchResult.Track -> Triple(
+            result.song.thumbnailUrl,
+            result.song.title,
+            result.song.artist,
+        )
+        is SearchResult.Browse -> Triple(
+            result.item.thumbnailUrl,
+            result.item.title,
+            result.item.subtitle,
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = thumb,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoodCard(mood: MoodGenre, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .width(150.dp)
+            .clickable { onClick() },
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.4f)
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    mood.stripeColor?.let { Color(it.toInt()) }
+                        ?: MaterialTheme.colorScheme.surfaceContainer,
+                ),
+        ) {
+            AsyncImage(
+                model = mood.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = mood.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun MoodShelfShelf(shelf: HomeShelf) {
+    Column {
+        Text(
+            text = shelf.title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        if (shelf.subtitle.isNotBlank()) {
+            Text(
+                text = shelf.subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(shelf.items, key = { it.title + (it.videoId ?: it.browseId ?: "") }) { item: ShelfItem ->
+                Column(Modifier.width(160.dp)) {
+                    AsyncImage(
+                        model = item.thumbnailUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (item.subtitle.isNotBlank()) {
+                        Text(
+                            text = item.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
