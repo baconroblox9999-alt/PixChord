@@ -337,3 +337,10 @@ private fun ToneChips(labels: List<String>) {
         }
     }
 }
+
+// PixChord nav prefs — written by Settings > Appearance in a later pass.
+private const val PREFS_NAME = "pixchord_setup"
+private const val KEY_NAV_STYLE = "nav_style"
+private const val KEY_NAV_RADIUS = "nav_corner_radius"
+private const val NAV_COMPACT = "compact"
+private const val NAV_FULL = "full_width"
