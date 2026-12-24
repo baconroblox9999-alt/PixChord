@@ -1748,4 +1748,27 @@
     <string name="connect_addon_already">%1$s já está aqui</string>
     <string name="connect_addon_failed">Não foi possível adicionar %1$s</string>
     <string name="connect_footer">Funciona na mesma rede Wi-Fi ou Ethernet, no hotspot deste celular e por ancoragem USB. Um PC pareado se reconecta sozinho, mesmo após reiniciar ou mudar de endereço IP.</string>
+    <string name="pixchord_setup_welcome_prefix">Welcome to</string>
+    <string name="pixchord_setup_alpha_label">β Beta</string>
+    <string name="pixchord_setup_lets_go">Let\'s Go!</string>
+    <string name="pixchord_setup_media_title">Media Permission</string>
+    <string name="pixchord_setup_media_body">PixChord needs access to your audio files to build your music library.</string>
+    <string name="pixchord_setup_media_button">Grant Media Permission</string>
+    <string name="pixchord_setup_notif_title">Notifications</string>
+    <string name="pixchord_setup_notif_body">Enable notifications to control your music from the lock screen and notification shade.</string>
+    <string name="pixchord_setup_notif_button">Enable Notifications</string>
+    <string name="pixchord_setup_skip">Skip / Not now</string>
+    <string name="pixchord_setup_theme_title">App Theme</string>
+    <string name="pixchord_setup_theme_body">Pick the look you want before you start exploring your music.</string>
+    <string name="pixchord_setup_theme_dark_sub">The default Material 3 dark look for PixChord.</string>
+    <string name="pixchord_setup_theme_light_sub">A brighter Material 3 look across the app.</string>
+    <string name="pixchord_setup_theme_system_sub">Match your phone\'s current appearance setting.</string>
+    <string name="pixchord_setup_theme_footer">You can change this later in Settings &gt; Appearance &gt; Theme.</string>
+    <string name="pixchord_setup_finish_title">All Set!</string>
+    <string name="pixchord_setup_finish_body">You\'re ready to enjoy your music.</string>
+    <string name="pixchord_setup_step">Step %1$d of %2$d</string>
+    <string name="pixchord_sources_group_title">Music Sources</string>
+    <string name="pixchord_sources_entry_title">Music Sources</string>
+    <string name="pixchord_sources_entry_subtitle">%1$d active · %2$d addons</string>
+    <string name="pixchord_sources_recheck">Check sources again</string>
 </resources>
