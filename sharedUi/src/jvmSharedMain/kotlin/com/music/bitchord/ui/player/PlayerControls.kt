@@ -1270,7 +1270,9 @@ private fun discFill(chrome: Boolean, alpha: Float = CIRCLE_DISC_ALPHA): Color =
     if (chrome) {
         VibrantChromeInk.copy(alpha = (alpha * CIRCLE_DISC_DODGE_GAIN).coerceAtMost(1f))
     } else {
-        Color.White.copy(alpha = alpha)
+        // PixChord: solid tonal disc (surfaceContainerHighest navy) instead of
+        // BitChord's translucent white — the Metrolist/PixelPlayer pill look.
+        Color(0xFF16455F).copy(alpha = (alpha * 3f).coerceAtMost(0.92f))
     }
 
 /**

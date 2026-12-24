@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -39,7 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -120,6 +123,8 @@ fun LibraryScreen(
     showTitle: Boolean = true,
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
+    // PixChord: PixelPlayer-style pill tabs over the shelves (Songs default).
+    var libraryTab by remember { mutableStateOf("Songs") }
     val onDevice = stringResource(Res.string.on_device)
     PullToRefresh(
         refreshing = refreshing,
@@ -184,12 +189,41 @@ fun LibraryScreen(
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
                 is UiState.Success -> {
+                    item(key = "library-tabs") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = PAGE_GUTTER, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(listOf("Songs", "Albums", "Artists", "Playlists")) { tab ->
+                                val selected = libraryTab == tab
+                                Box(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.secondaryContainer
+                                            else MaterialTheme.colorScheme.surfaceContainer,
+                                        )
+                                        .clickable { libraryTab = tab }
+                                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = tab.uppercase(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     // A fresh account has no Playlists shelf at all, and that
                     // is exactly the account most in need of the button that
                     // makes one — so the row is drawn either way, empty but
                     // for the tile that creates the first playlist.
                     val shelves = state.data.shelves
-                    if (shelves.none { it.title == PLAYLISTS }) {
+                    if (shelves.none { it.title == PLAYLISTS } &&
+                        (libraryTab == "Songs" || libraryTab == "Playlists")
+                    ) {
                         item(key = "shelf:$PLAYLISTS") {
                             val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
                             PlaylistShelf(
@@ -202,7 +236,17 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    shelves.forEach { shelf ->
+                    val visibleShelves = shelves.filter { shelf ->
+                        when (libraryTab) {
+                            "Albums" -> shelf.title.contains("album", ignoreCase = true)
+                            "Artists" -> shelf.title.contains("artist", ignoreCase = true)
+                            "Playlists" -> shelf.title == PLAYLISTS
+                            else -> !shelf.title.contains("album", ignoreCase = true) &&
+                                !shelf.title.contains("artist", ignoreCase = true) &&
+                                shelf.title != PLAYLISTS
+                        }
+                    }
+                    visibleShelves.forEach { shelf ->
                         item(key = "shelf:${shelf.title}") {
                             if (shelf.title == PLAYLISTS) {
                                 val pinnedFirst = shelf.pinnedFirst(pinnedPlaylists)
