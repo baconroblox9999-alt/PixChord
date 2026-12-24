@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,13 +60,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.data.model.Song
 import com.pixchord.R
+import com.pixchord.playback.playSongs
+import com.pixchord.playback.rememberMediaController
 import com.pixchord.ui.home.HomeScreen
+import com.pixchord.ui.player.MiniPlayer
 import com.pixchord.ui.search.SearchScreen
+import kotlinx.coroutines.launch
 
 @Composable
 fun MainShell() {
     var tab by remember { mutableIntStateOf(0) }
+    // Player pass (Step C2): one MediaController for the shell, created by
+    // the ported engine binding. Taps in Home/Search hand it a queue.
+    val controller = rememberMediaController()
+    val playScope = rememberCoroutineScope()
+    val onPlay: (List<Song>, Int) -> Unit = { songs, startIndex ->
+        controller?.let { c -> playScope.launch { runCatching { c.playSongs(songs, startIndex) } } }
+    }
     // PixChord navigation style, ported from PixelPlayerOSS
     // (data/preferences/NavBarStyle.kt: DEFAULT/FULL_WIDTH;
     // UserPreferencesRepository.navBarCornerRadiusFlow +
@@ -101,6 +114,9 @@ fun MainShell() {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
+            Column {
+                // Mini player sits above the nav bar (Step C2 first slice).
+                MiniPlayer(controller)
             if (navStyle == NAV_FULL) {
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -127,6 +143,7 @@ fun MainShell() {
                     }
                 }
             }
+            }
         },
     ) { padding: PaddingValues ->
         Box(
@@ -135,8 +152,8 @@ fun MainShell() {
                 .padding(padding),
         ) {
             when (tab) {
-                0 -> HomeScreen()
-                1 -> SearchScreen()
+                0 -> HomeScreen(onPlay = onPlay)
+                1 -> SearchScreen(onPlay = onPlay)
                 else -> LibraryPlaceholder()
             }
         }

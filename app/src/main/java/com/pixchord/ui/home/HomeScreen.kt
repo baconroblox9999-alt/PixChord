@@ -7,8 +7,9 @@ package com.pixchord.ui.home
  * row, then shelves (rows for LIST shelves, cards otherwise), pull-free
  * load with a retry state. Data comes from BitChord's :shared
  * YtMusicRepository.home() — same InnerTube feed the old app used.
- * Tapping a card/track wires to the player in the Player pass (Step C2);
- * cards are not yet clickable in this pass.
+ * Player pass (Step C2): tapping a track queues its shelf through
+ * [onPlay]; playlist/album cards (browseId, no videoId) stay inert until
+ * the browse pass loads them.
  */
 
 import androidx.compose.foundation.background
@@ -58,9 +59,10 @@ import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.ShelfLayout
+import com.music.bitchord.data.model.Song
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
     var feed by remember { mutableStateOf<HomeFeed?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -147,7 +149,7 @@ fun HomeScreen() {
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
                     items(current.shelves.withIndex().toList(), key = { (index, _) -> "shelf-$index" }) { (_, shelf) ->
-                        HomeShelfSection(shelf)
+                        HomeShelfSection(shelf, onPlay)
                     }
                 }
             }
@@ -155,8 +157,33 @@ fun HomeScreen() {
     }
 }
 
+/** The shelf's playable tracks, in shelf order. Cards without a videoId (playlists/albums) are skipped. */
+private fun playableSongs(shelf: HomeShelf): List<Song> = shelf.items.mapNotNull { item ->
+    item.videoId?.let { id ->
+        Song(
+            videoId = id,
+            title = item.title,
+            artist = item.subtitle,
+            thumbnailUrl = item.thumbnailUrl,
+            isVideo = item.isVideo,
+        )
+    }
+}
+
+/** Index of shelf item [itemIndex] within [playableSongs], or null when it is not playable. */
+private fun playableIndexOf(shelf: HomeShelf, itemIndex: Int): Int? {
+    var playable = 0
+    for (i in shelf.items.indices) {
+        if (shelf.items[i].videoId != null) {
+            if (i == itemIndex) return playable
+            playable++
+        }
+    }
+    return null
+}
+
 @Composable
-private fun HomeShelfSection(shelf: HomeShelf) {
+private fun HomeShelfSection(shelf: HomeShelf, onPlay: (List<Song>, Int) -> Unit) {
     Column(Modifier.padding(top = 18.dp)) {
         Text(
             text = shelf.title,
@@ -184,7 +211,11 @@ private fun HomeShelfSection(shelf: HomeShelf) {
                     Modifier.padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    shelf.items.forEach { item -> TrackListRow(item) }
+                    shelf.items.forEachIndexed { index, item ->
+                        TrackListRow(item) {
+                            playableIndexOf(shelf, index)?.let { start -> onPlay(playableSongs(shelf), start) }
+                        }
+                    }
                 }
             }
             else -> {
@@ -192,8 +223,10 @@ private fun HomeShelfSection(shelf: HomeShelf) {
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(shelf.items.withIndex().toList(), key = { (index, _) -> "card-$index" }) { (_, item) ->
-                        ShelfCard(item)
+                    items(shelf.items.withIndex().toList(), key = { (index, _) -> "card-$index" }) { (index, item) ->
+                        ShelfCard(item) {
+                            playableIndexOf(shelf, index)?.let { start -> onPlay(playableSongs(shelf), start) }
+                        }
                     }
                 }
             }
@@ -202,9 +235,13 @@ private fun HomeShelfSection(shelf: HomeShelf) {
 }
 
 @Composable
-private fun ShelfCard(item: ShelfItem) {
+private fun ShelfCard(item: ShelfItem, onClick: () -> Unit = {}) {
     val isVideo = item.isVideo
-    Column(Modifier.width(if (isVideo) 260.dp else 160.dp)) {
+    Column(
+        Modifier
+            .width(if (isVideo) 260.dp else 160.dp)
+            .clickable(enabled = item.videoId != null) { onClick() },
+    ) {
         AsyncImage(
             model = item.thumbnailUrl,
             contentDescription = null,
@@ -237,10 +274,11 @@ private fun ShelfCard(item: ShelfItem) {
 }
 
 @Composable
-private fun TrackListRow(item: ShelfItem) {
+private fun TrackListRow(item: ShelfItem, onClick: () -> Unit = {}) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(enabled = item.videoId != null) { onClick() }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

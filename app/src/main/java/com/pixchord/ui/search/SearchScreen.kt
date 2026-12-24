@@ -8,8 +8,8 @@ package com.pixchord.ui.search
  *
  * Explore lives here (per the approved mapping): with an empty query the
  * mood/genre sections from moodAndGenres() are shown; tapping one loads
- * its shelves inline. Tapping a result wires to the player in the Player
- * pass (Step C2) — rows are not yet clickable in this pass.
+ * its shelves inline. Player pass (Step C2): tapping a track result
+ * queues all track results through [onPlay]; browse rows stay inert.
  */
 
 import androidx.compose.foundation.background
@@ -63,10 +63,11 @@ import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.delay
 
 @Composable
-fun SearchScreen() {
+fun SearchScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(SearchFilter.ALL) }
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
@@ -205,7 +206,17 @@ fun SearchScreen() {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(results, key = { resultKey(it) }) { result ->
-                    SearchResultRow(result)
+                    SearchResultRow(result) { song ->
+                        val songs = results.mapNotNull { row ->
+                            when (row) {
+                                is SearchResult.TopTrack -> row.song
+                                is SearchResult.Track -> row.song
+                                is SearchResult.Browse -> null
+                            }
+                        }
+                        val index = songs.indexOfFirst { it.videoId == song.videoId }
+                        if (index >= 0) onPlay(songs, index)
+                    }
                 }
             }
         }
@@ -233,7 +244,12 @@ private fun resultKey(result: SearchResult): String = when (result) {
 }
 
 @Composable
-private fun SearchResultRow(result: SearchResult) {
+private fun SearchResultRow(result: SearchResult, onSongClick: (Song) -> Unit = {}) {
+    val rowSong: Song? = when (result) {
+        is SearchResult.TopTrack -> result.song
+        is SearchResult.Track -> result.song
+        is SearchResult.Browse -> null
+    }
     val (thumb, title, subtitle) = when (result) {
         is SearchResult.TopTrack -> Triple(
             result.song.thumbnailUrl,
@@ -254,6 +270,7 @@ private fun SearchResultRow(result: SearchResult) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(enabled = rowSong != null) { rowSong?.let(onSongClick) }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
