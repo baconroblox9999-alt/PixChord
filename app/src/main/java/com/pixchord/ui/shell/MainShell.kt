@@ -11,6 +11,7 @@ package com.pixchord.ui.shell
  * Step C replaces screen by screen with BitChord's data wired in.
  */
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,28 +66,66 @@ import com.pixchord.ui.search.SearchScreen
 @Composable
 fun MainShell() {
     var tab by remember { mutableIntStateOf(0) }
+    // PixChord navigation style, ported from PixelPlayerOSS
+    // (data/preferences/NavBarStyle.kt: DEFAULT/FULL_WIDTH;
+    // UserPreferencesRepository.navBarCornerRadiusFlow +
+    // sanitizeNavBarCornerRadius, range 0..60, default 32).
+    // Compact (default) = floating pill above the gesture inset;
+    // full-width = edge-to-edge bar. Toggles land in Settings (next pass).
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    val navStyle = remember { prefs.getString(KEY_NAV_STYLE, NAV_COMPACT) ?: NAV_COMPACT }
+    val navRadius = remember { prefs.getInt(KEY_NAV_RADIUS, 32).coerceIn(0, 60) }
+    val navItems: @Composable RowScope.() -> Unit = {
+        NavigationBarItem(
+            selected = tab == 0,
+            onClick = { tab = 0 },
+            icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+            label = { Text(stringResource(R.string.tab_home)) },
+        )
+        NavigationBarItem(
+            selected = tab == 1,
+            onClick = { tab = 1 },
+            icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            label = { Text(stringResource(R.string.tab_search)) },
+        )
+        NavigationBarItem(
+            selected = tab == 2,
+            onClick = { tab = 2 },
+            icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
+            label = { Text(stringResource(R.string.tab_library)) },
+        )
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-                    label = { Text(stringResource(R.string.tab_home)) },
+            if (navStyle == NAV_FULL) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    content = navItems,
                 )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    label = { Text(stringResource(R.string.tab_search)) },
-                )
-                NavigationBarItem(
-                    selected = tab == 2,
-                    onClick = { tab = 2 },
-                    icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
-                    label = { Text(stringResource(R.string.tab_library)) },
-                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(navRadius.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        NavigationBar(
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp,
+                            content = navItems,
+                        )
+                    }
+                }
             }
         },
     ) { padding: PaddingValues ->

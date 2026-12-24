@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -129,11 +130,12 @@ fun SearchScreen() {
                             else MaterialTheme.colorScheme.surfaceContainer,
                         )
                         .clickable { filter = item }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Text(
                         text = item.label,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
                         fontWeight = FontWeight.Bold,
                         color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -287,39 +289,37 @@ private fun SearchResultRow(result: SearchResult) {
     }
 }
 
+/**
+ * Metrolist's GenreCard verbatim in spirit (Metrolist shared
+ * ui/components/HomeComponents.kt GenreCard): a flat secondaryContainer
+ * surface with the title only — no artwork, no per-item colour. BitChord's
+ * MoodGenre carries an optional thumbnail/stripe colour, but Metrolist's
+ * mood cards are text-only by design, so PixChord matches that.
+ */
 @Composable
 private fun MoodCard(mood: MoodGenre, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .width(150.dp)
-            .clickable { onClick() },
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier
+            .width(185.dp)
+            .height(52.dp),
     ) {
         Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1.4f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(
-                    mood.stripeColor?.let { Color(it.toInt()) }
-                        ?: MaterialTheme.colorScheme.surfaceContainer,
-                ),
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            AsyncImage(
-                model = mood.thumbnailUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+            Text(
+                text = mood.title,
+                modifier = Modifier.padding(horizontal = 13.dp),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = mood.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
