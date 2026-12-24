@@ -166,7 +166,7 @@ fun SearchScreen() {
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                         }
-                        items(moodShelves, key = { "mood:" + it.title }) { shelf ->
+                        items(moodShelves.withIndex().toList(), key = { (index, _) -> "moodshelf-$index" }) { (_, shelf) ->
                             MoodShelfShelf(shelf)
                         }
                     }
@@ -180,7 +180,7 @@ fun SearchScreen() {
                             )
                             Spacer(Modifier.height(10.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(section.items, key = { it.browseId }) { mood ->
+                                items(section.items.withIndex().toList(), key = { (index, _) -> "moodgenre-$index" }) { (_, mood) ->
                                     MoodCard(
                                         mood = mood,
                                         onClick = {

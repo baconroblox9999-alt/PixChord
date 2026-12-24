@@ -92,7 +92,7 @@ fun MainShell() {
                 .padding(padding),
         ) {
             when (tab) {
-                0 -> HomeScreen(onOpenSearch = { tab = 1 })
+                0 -> HomeScreen()
                 1 -> SearchScreen()
                 else -> LibraryPlaceholder()
             }
