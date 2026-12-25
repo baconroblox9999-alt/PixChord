@@ -29,8 +29,32 @@ import com.pixchord.ui.theme.PixChordTheme
  */
 class MainActivity : ComponentActivity() {
 
+    /**
+     * Files opened from a file manager (VIEW for audio, see the manifest)
+     * join the same queue/engine as streamed tracks: resolve the URI to a
+     * Song off the main thread and hand it to the shell, which plays it.
+     */
+    private fun handleViewIntent(intent: android.content.Intent?) {
+        val uri = intent?.data ?: return
+        if (intent.action != android.content.Intent.ACTION_VIEW) return
+        Thread {
+            val song = runCatching {
+                kotlinx.coroutines.runBlocking {
+                    com.pixchord.data.LocalMediaRepository.songFromUri(this@MainActivity, uri)
+                }
+            }.getOrNull() ?: return@Thread
+            com.pixchord.playback.LocalPlayRequests.latest.value = song
+        }.start()
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleViewIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleViewIntent(intent)
         enableEdgeToEdge()
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         setContent {

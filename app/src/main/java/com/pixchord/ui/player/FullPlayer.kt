@@ -22,6 +22,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -61,6 +62,8 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
@@ -78,6 +81,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -131,6 +136,8 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
     var showQueue by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var showCast by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
     var radioBusy by remember { mutableStateOf(false) }
 
     if (song == null) {
@@ -152,27 +159,53 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
     val chipBg = lerp(stageBg, Color.White, 0.13f)
     val accent = if (tint != null) lerp(tint, Color.White, 0.45f) else MaterialTheme.colorScheme.primary
     val onAccent = if (tint != null) lerp(tint, Color(0xFF101010), 0.62f) else MaterialTheme.colorScheme.onPrimary
-    // Favorite (PixelPlayerOSS BottomToggleRow third segment): state comes
-    // from the song menu's like status; toggling rates the track.
-    var liked by remember(song.videoId) { mutableStateOf(false) }
+    // Real stream format for this track (decoder-measured, via NerdStats);
+    // guarded by mediaId so a stale snapshot never labels the wrong song.
+    val nerd by com.music.bitchord.data.NerdStats.current.collectAsState()
+    val nerdForSong = nerd?.takeIf { it.mediaId == song.videoId }
+    val chipText = remember(nerdForSong) { formatChipText(nerdForSong) }
+
+    // Favorite (PixelPlayerOSS BottomToggleRow third segment): online
+    // tracks rate on the YouTube account; local files like into the local
+    // Liked playlist (OfflinePlaylists).
+    val isLocalSong = song.localUri != null
+    // Local likes live in OfflinePlaylists; observe its set directly so the
+    // heart settles correctly once the stored list has loaded.
+    val localLikedUris by com.pixchord.data.OfflinePlaylists.liked.collectAsState()
+    var liked by remember(song.videoId, song.localUri) { mutableStateOf(false) }
+    LaunchedEffect(song.localUri, localLikedUris) {
+        if (isLocalSong) liked = song.localUri in localLikedUris
+    }
     LaunchedEffect(song.videoId) {
-        val menu = withContext(Dispatchers.IO) {
-            runCatching { YtMusicRepository.songMenu(song.videoId).getOrThrow() }.getOrNull()
+        if (!isLocalSong) {
+            val menu = withContext(Dispatchers.IO) {
+                runCatching { YtMusicRepository.songMenu(song.videoId).getOrThrow() }.getOrNull()
+            }
+            liked = menu?.likeStatus == com.music.bitchord.data.model.LikeStatus.LIKE
         }
-        liked = menu?.likeStatus == com.music.bitchord.data.model.LikeStatus.LIKE
     }
     val toggleLike: () -> Unit = {
-        val next = if (liked) {
-            com.music.bitchord.data.model.LikeStatus.INDIFFERENT
+        if (isLocalSong) {
+            liked = com.pixchord.data.OfflinePlaylists.toggleLike(song)
         } else {
-            com.music.bitchord.data.model.LikeStatus.LIKE
-        }
-        liked = !liked
-        scope.launch(Dispatchers.IO) {
-            runCatching { YtMusicRepository.rate(song.videoId, next) }
+            val next = if (liked) {
+                com.music.bitchord.data.model.LikeStatus.INDIFFERENT
+            } else {
+                com.music.bitchord.data.model.LikeStatus.LIKE
+            }
+            liked = !liked
+            scope.launch(Dispatchers.IO) {
+                runCatching { YtMusicRepository.rate(song.videoId, next) }
+            }
         }
     }
     val context = LocalContext.current
+    // Artwork tap action (Settings → Behavior writes this in the Settings
+    // pass): "lyrics" (default), "info", or "none".
+    val artworkTap = remember {
+        context.getSharedPreferences("pixchord_setup", android.content.Context.MODE_PRIVATE)
+            .getString("player_artwork_tap", "lyrics") ?: "lyrics"
+    }
     val shareSong = {
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -242,6 +275,10 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
                 color = Color.White,
             )
             Spacer(Modifier.weight(1f))
+            PlayerChipButton(bg = chipBg, onClick = { showCast = true }) {
+                Icon(Icons.Rounded.Cast, contentDescription = "Cast", tint = Color.White)
+            }
+            Spacer(Modifier.width(10.dp))
             PlayerChipButton(bg = chipBg, onClick = { showQueue = true }) {
                 Icon(Icons.Rounded.QueueMusic, contentDescription = "Queue", tint = Color.White)
             }
@@ -287,7 +324,9 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
                 .padding(vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (showLyrics) {
+            if (showInfo) {
+                TrackInfoPanel(song = song, nerd = nerdForSong, durationMs = durationMs, onClose = { showInfo = false })
+            } else if (showLyrics) {
                 PlayerLyrics(song = song, positionMs = posMs, durationMs = durationMs, isPlaying = state.isPlaying)
             } else {
                 AsyncImage(
@@ -298,7 +337,14 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
                         .fillMaxWidth()
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(chipBg),
+                        .background(chipBg)
+                        .clickable {
+                            when (artworkTap) {
+                                "info" -> showInfo = true
+                                "none" -> Unit
+                                else -> showLyrics = true
+                            }
+                        },
                 )
             }
         }
@@ -361,6 +407,8 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
             durationMs = durationMs,
             accent = accent,
             chipBg = chipBg,
+            isPlaying = state.isPlaying,
+            chipText = chipText,
             onSeek = { controller?.seekTo(it) },
         )
 
@@ -448,6 +496,10 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
         Spacer(Modifier.height(14.dp))
     }
 
+    if (showCast) {
+        CastDialog(onDismiss = { showCast = false })
+    }
+
     if (showQueue) {
         QueueSheet(
             queue = state.queue,
@@ -455,6 +507,18 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
             stageBg = stageBg,
             accent = accent,
             chipBg = chipBg,
+            shuffled = controller?.shuffleModeEnabled == true,
+            repeatMode = state.repeatMode,
+            onToggleShuffle = { controller?.toggleShuffle() },
+            onCycleRepeat = {
+                controller?.let {
+                    it.repeatMode = when (it.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                }
+            },
             onDismiss = { showQueue = false },
             onSelect = { index ->
                 controller?.let {
@@ -491,25 +555,8 @@ private fun PlayerChipButton(
 }
 
 /**
- * Metrolist press-and-hold bounce: the button shrinks while held and
- * springs back with a slight overshoot on release.
- */
-@Composable
-private fun bounceScale(interaction: MutableInteractionSource): androidx.compose.runtime.State<Float> {
-    val pressed by interaction.collectIsPressedAsState()
-    return animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = 0.45f,
-            stiffness = 500f,
-        ),
-        label = "pressBounce",
-    )
-}
-
-/**
- * PixelPlay transport layout (three squircle pills in a 74dp row) with
- * Metrolist press-and-hold bounce on the transport buttons.
+ * PixelPlayer transport (AnimatedPlaybackControls): pressed pill expands,
+ * neighbours compress; the play pill is taller and accent-filled.
  */
 @Composable
 private fun ExpressiveTransport(
@@ -544,27 +591,22 @@ private fun ExpressiveTransport(
     val prevW by animateFloatAsState(targetFor(0), weightSpec, label = "prevW")
     val playW by animateFloatAsState(targetFor(1), weightSpec, label = "playW")
     val nextW by animateFloatAsState(targetFor(2), weightSpec, label = "nextW")
-    val prevInteraction = remember { MutableInteractionSource() }
-    val playInteraction = remember { MutableInteractionSource() }
-    val nextInteraction = remember { MutableInteractionSource() }
-    val prevScale by bounceScale(prevInteraction)
-    val playScale by bounceScale(playInteraction)
-    val nextScale by bounceScale(nextInteraction)
+    Spacer(Modifier.height(8.dp))
     Row(
         Modifier
             .fillMaxWidth()
-            .height(74.dp),
+            .height(84.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
                 .weight(prevW)
-                .fillMaxHeight()
-                .graphicsLayer { scaleX = prevScale; scaleY = prevScale }
+                .height(64.dp)
+                .align(Alignment.CenterVertically)
                 .clip(RoundedCornerShape(36.dp))
                 .background(skipBg)
-                .clickable(interactionSource = prevInteraction, indication = null, enabled = hasPrevious) {
+                .clickable(enabled = hasPrevious) {
                     tapped = 0
                     onPrevious()
                 },
@@ -581,10 +623,9 @@ private fun ExpressiveTransport(
             Modifier
                 .weight(playW)
                 .fillMaxHeight()
-                .graphicsLayer { scaleX = playScale; scaleY = playScale }
                 .clip(RoundedCornerShape(36.dp))
                 .background(accent)
-                .clickable(interactionSource = playInteraction, indication = null) {
+                .clickable {
                     tapped = 1
                     onPlayPause()
                 },
@@ -600,11 +641,11 @@ private fun ExpressiveTransport(
         Box(
             Modifier
                 .weight(nextW)
-                .fillMaxHeight()
-                .graphicsLayer { scaleX = nextScale; scaleY = nextScale }
+                .height(64.dp)
+                .align(Alignment.CenterVertically)
                 .clip(RoundedCornerShape(36.dp))
                 .background(skipBg)
-                .clickable(interactionSource = nextInteraction, indication = null, enabled = hasNext) {
+                .clickable(enabled = hasNext) {
                     tapped = 2
                     onNext()
                 },
@@ -643,7 +684,7 @@ private fun ToggleSegment(
 }
 
 @Composable
-private fun PlayerScrubber(positionMs: Long, durationMs: Long, accent: Color, chipBg: Color, onSeek: (Long) -> Unit) {
+private fun PlayerScrubber(positionMs: Long, durationMs: Long, accent: Color, chipBg: Color, isPlaying: Boolean, chipText: String?, onSeek: (Long) -> Unit) {
     var scrubbing by remember { mutableStateOf(false) }
     var scrubValue by remember { mutableStateOf(0L) }
     // Right after a restore the position can arrive before the duration;
@@ -688,22 +729,54 @@ private fun PlayerScrubber(positionMs: Long, durationMs: Long, accent: Color, ch
                 },
         ) {
             val frac = if (durationMs > 0) (shown.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.18f)),
+            // Wavy active track (PixelPlayerOSS WavySliderExpressive): a sine
+            // wave that flows while playing and flattens when paused.
+            var phase by remember { mutableFloatStateOf(0f) }
+            var lastFrameNs by remember { mutableLongStateOf(0L) }
+            LaunchedEffect(isPlaying) {
+                while (isPlaying) {
+                    withFrameNanos { t ->
+                        val dt = if (lastFrameNs == 0L) 0f else (t - lastFrameNs) / 1e9f
+                        lastFrameNs = t
+                        phase += dt * 90f
+                    }
+                }
+            }
+            val ampDp by animateDpAsState(
+                if (isPlaying && !scrubbing) 4.dp else 0.dp,
+                androidx.compose.animation.core.tween(300),
+                label = "waveAmp",
             )
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxWidth(frac)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(accent),
-            )
+            Canvas(Modifier.fillMaxSize()) {
+                val cy = size.height / 2f
+                val trackPx = 4.dp.toPx()
+                val wavelengthPx = 36.dp.toPx()
+                val ampPx = ampDp.toPx()
+                drawLine(
+                    Color.White.copy(alpha = 0.18f),
+                    androidx.compose.ui.geometry.Offset(0f, cy),
+                    androidx.compose.ui.geometry.Offset(size.width, cy),
+                    trackPx,
+                    androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+                val activeW = size.width * frac
+                if (activeW > 0f) {
+                    val path = androidx.compose.ui.graphics.Path()
+                    fun waveY(x: Float): Float =
+                        cy + kotlin.math.sin((x + phase) / wavelengthPx * 2f * kotlin.math.PI.toFloat()) * ampPx
+                    var x = 0f
+                    path.moveTo(0f, waveY(0f))
+                    while (x < activeW) {
+                        x = minOf(x + 6f, activeW)
+                        path.lineTo(x, waveY(x))
+                    }
+                    drawPath(
+                        path,
+                        accent,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(trackPx, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    )
+                }
+            }
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
@@ -718,13 +791,30 @@ private fun PlayerScrubber(positionMs: Long, durationMs: Long, accent: Color, ch
                     .background(Color.White),
             )
         }
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = formatMs(shown),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.75f),
             )
             Spacer(Modifier.weight(1f))
+            if (!chipText.isNullOrBlank()) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(chipBg.copy(alpha = 0.6f))
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = chipText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.8f),
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+            }
             Text(
                 text = formatMs(durationMs),
                 style = MaterialTheme.typography.labelMedium,
@@ -732,6 +822,34 @@ private fun PlayerScrubber(positionMs: Long, durationMs: Long, accent: Color, ch
             )
         }
     }
+}
+
+/** Short codec name for the audio chip / info panel, from the measured mime. */
+private fun codecLabel(mimeType: String?): String? {
+    val mime = mimeType?.lowercase() ?: return null
+    return when {
+        mime.contains("flac") -> "FLAC"
+        mime.contains("opus") -> "Opus"
+        mime.contains("eac3") || mime.contains("ec-3") -> "E-AC-3"
+        mime.contains("aac") || mime.contains("mp4") -> "AAC"
+        mime.contains("vorbis") -> "Vorbis"
+        mime.contains("wav") || mime.contains("raw") -> "PCM"
+        mime.contains("mpeg") -> "MP3"
+        else -> mime.substringAfter("/", mime).uppercase().take(8)
+            .takeIf { it.isNotBlank() }
+    }
+}
+
+/** "96.0 kHz • 2344 kbps • FLAC" from measured figures only; null when unknown. */
+private fun formatChipText(snapshot: com.music.bitchord.data.NerdStats.Snapshot?): String? {
+    snapshot ?: return null
+    val parts = listOfNotNull(
+        snapshot.sampleRateHz?.takeIf { it > 0 }
+            ?.let { "%.1f kHz".format(java.util.Locale.ROOT, it / 1000.0) },
+        snapshot.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" },
+        codecLabel(snapshot.mimeType),
+    )
+    return parts.joinToString(" • ").ifBlank { null }
 }
 
 private fun formatMs(ms: Long): String {
@@ -775,6 +893,129 @@ internal fun rememberArtworkTint(url: String?): Color? {
     return tint
 }
 
+/** Cast device picker backed by the engine's CastController. */
+@Composable
+private fun CastDialog(onDismiss: () -> Unit) {
+    val castState by com.pixchord.playback.cast.CastController.state.collectAsState()
+    // Discovery is opt-in in the engine: scanning runs only while the
+    // picker is open.
+    DisposableEffect(Unit) {
+        val stop = com.pixchord.playback.cast.CastController.discover(active = true)
+        onDispose { stop() }
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Cast to") },
+        text = {
+            Column {
+                if (!castState.supported) {
+                    Text(
+                        "Cast is not available on this device.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (castState.devices.isEmpty()) {
+                    Text(
+                        "No devices found. Make sure your TV or speaker is on the same Wi-Fi.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    castState.devices.forEach { device ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (device.connected) {
+                                        com.pixchord.playback.cast.CastController.disconnect(true)
+                                    } else {
+                                        com.pixchord.playback.cast.CastController.connect(device.id)
+                                    }
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                if (device.connected) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(device.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    when {
+                                        device.connected -> "Connected"
+                                        device.connecting -> "Connecting…"
+                                        else -> "Tap to connect"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+/** Track details shown when artwork tap is set to "info"; missing fields are hidden. */
+@Composable
+private fun TrackInfoPanel(
+    song: Song,
+    nerd: com.music.bitchord.data.NerdStats.Snapshot?,
+    durationMs: Long,
+    onClose: () -> Unit,
+) {
+    val isLocal = song.localUri != null
+    val rows = listOfNotNull(
+        "Title" to song.title,
+        song.artist.ifBlank { null }?.let { "Artist" to it },
+        song.albumName?.let { "Album" to it },
+        "Source" to (song.radioName ?: song.playbackSource ?: if (isLocal) "Local file" else "YouTube Music"),
+        codecLabel(nerd?.mimeType)?.let { "Codec" to it },
+        nerd?.bitrateKbps?.takeIf { it > 0 }?.let { "Bitrate" to "$it kbps" },
+        nerd?.sampleRateHz?.takeIf { it > 0 }?.let {
+            "Sample rate" to "%.1f kHz".format(java.util.Locale.ROOT, it / 1000.0)
+        },
+        if (durationMs > 0) "Duration" to formatMs(durationMs) else null,
+        (song.localPath ?: song.localUri)?.takeIf { isLocal }?.let { "Path" to it },
+    )
+    Column(
+        Modifier
+            .fillMaxSize()
+            .clickable { onClose() }
+            .padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        rows.forEach { (label, value) ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.5f),
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueSheet(
@@ -783,6 +1024,10 @@ private fun QueueSheet(
     stageBg: Color,
     accent: Color,
     chipBg: Color,
+    shuffled: Boolean,
+    repeatMode: Int,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onDismiss: () -> Unit,
     onSelect: (Int) -> Unit,
 ) {
@@ -793,20 +1038,49 @@ private fun QueueSheet(
         containerColor = stageBg,
     ) {
         Column(Modifier.padding(horizontal = 20.dp)) {
-            Text(
-                text = heading,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "${queue.size} songs",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.6f),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = heading,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${queue.size} songs",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.6f),
+                    )
+                }
+                // PixelPlayer queue toolbar toggles (shuffle/repeat), kept
+                // wired to the same engine actions as the player row.
+                PlayerChipButton(
+                    bg = if (shuffled) accent else chipBg,
+                    size = 44.dp,
+                    onClick = onToggleShuffle,
+                ) {
+                    Icon(
+                        Icons.Rounded.Shuffle,
+                        contentDescription = "Shuffle",
+                        tint = if (shuffled) Color(0xFF101010) else Color.White,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                PlayerChipButton(
+                    bg = if (repeatMode != Player.REPEAT_MODE_OFF) accent else chipBg,
+                    size = 44.dp,
+                    onClick = onCycleRepeat,
+                ) {
+                    Icon(
+                        if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = "Repeat",
+                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) Color(0xFF101010) else Color.White,
+                    )
+                }
+            }
             Spacer(Modifier.height(16.dp))
         }
         if (queue.isEmpty()) {

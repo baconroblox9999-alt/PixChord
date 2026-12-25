@@ -47,6 +47,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +83,15 @@ fun MainShell() {
     val playScope = rememberCoroutineScope()
     val onPlay: (List<Song>, Int) -> Unit = { songs, startIndex ->
         controller?.let { c -> playScope.launch { runCatching { c.playSongs(songs, startIndex) } } }
+    }
+    // Files opened from outside (VIEW intents) join the same queue/engine.
+    val pendingLocalSong by com.pixchord.playback.LocalPlayRequests.latest.collectAsState()
+    LaunchedEffect(pendingLocalSong, controller) {
+        val localSong = pendingLocalSong ?: return@LaunchedEffect
+        val c = controller ?: return@LaunchedEffect
+        com.pixchord.playback.LocalPlayRequests.latest.value = null
+        playScope.launch { runCatching { c.playSongs(listOf(localSong), 0) } }
+        playerOpen = true
     }
     // PixChord navigation style, ported from PixelPlayerOSS
     // (data/preferences/NavBarStyle.kt: DEFAULT/FULL_WIDTH;
