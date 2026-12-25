@@ -9,6 +9,7 @@ package com.pixchord.ui.player
  */
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,7 +40,7 @@ import coil3.compose.AsyncImage
 import com.pixchord.playback.rememberPlayerState
 
 @Composable
-fun MiniPlayer(controller: MediaController?) {
+fun MiniPlayer(controller: MediaController?, onClick: () -> Unit = {}) {
     val state = rememberPlayerState(controller)
     val song = state.song ?: return
     Surface(
@@ -48,7 +49,8 @@ fun MiniPlayer(controller: MediaController?) {
         tonalElevation = 3.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clickable { onClick() },
     ) {
         Row(
             modifier = Modifier.padding(10.dp),

@@ -65,6 +65,7 @@ import com.pixchord.R
 import com.pixchord.playback.playSongs
 import com.pixchord.playback.rememberMediaController
 import com.pixchord.ui.home.HomeScreen
+import com.pixchord.ui.player.FullPlayer
 import com.pixchord.ui.player.MiniPlayer
 import com.pixchord.ui.search.SearchScreen
 import kotlinx.coroutines.launch
@@ -72,6 +73,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun MainShell() {
     var tab by remember { mutableIntStateOf(0) }
+    var playerOpen by remember { mutableStateOf(false) }
     // Player pass (Step C2): one MediaController for the shell, created by
     // the ported engine binding. Taps in Home/Search hand it a queue.
     val controller = rememberMediaController()
@@ -111,12 +113,14 @@ fun MainShell() {
             label = { Text(stringResource(R.string.tab_library)) },
         )
     }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             Column {
-                // Mini player sits above the nav bar (Step C2 first slice).
-                MiniPlayer(controller)
+                // Mini player sits above the nav bar (Step C2 first slice);
+                // tapping it opens the full player overlay.
+                MiniPlayer(controller, onClick = { playerOpen = true })
             if (navStyle == NAV_FULL) {
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -157,6 +161,11 @@ fun MainShell() {
                 else -> LibraryPlaceholder()
             }
         }
+    }
+    // Full player overlay (Step C2), above tabs and nav alike.
+    if (playerOpen) {
+        FullPlayer(controller = controller, onClose = { playerOpen = false })
+    }
     }
 }
 
