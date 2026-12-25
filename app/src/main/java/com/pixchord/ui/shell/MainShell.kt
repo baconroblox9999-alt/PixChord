@@ -12,6 +12,7 @@ package com.pixchord.ui.shell
  */
 
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -162,8 +163,23 @@ fun MainShell() {
             }
         }
     }
-    // Full player overlay (Step C2), above tabs and nav alike.
-    if (playerOpen) {
+    // Full player overlay: PixelPlay-style sheet animation — the player
+    // rises from the mini bar (observed on device) and sinks back into it.
+    AnimatedVisibility(
+        visible = playerOpen,
+        enter = androidx.compose.animation.slideInVertically(
+            animationSpec = androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            initialOffsetY = { it / 3 },
+        ) + androidx.compose.animation.fadeIn(
+            animationSpec = androidx.compose.animation.core.tween(220),
+        ),
+        exit = androidx.compose.animation.slideOutVertically(
+            animationSpec = androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            targetOffsetY = { it / 3 },
+        ) + androidx.compose.animation.fadeOut(
+            animationSpec = androidx.compose.animation.core.tween(180),
+        ),
+    ) {
         FullPlayer(controller = controller, onClose = { playerOpen = false })
     }
     }
