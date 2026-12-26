@@ -29,6 +29,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
@@ -72,6 +74,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +103,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.lerp
@@ -126,6 +134,60 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+/**
+ * One-line text that scrolls horizontally when it overflows its bounds
+ * (long titles/artists in mini and full player); short text stands still.
+ */
+@Composable
+internal fun MarqueeText(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    var layout by remember(text, style) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    BoxWithConstraints(modifier.clipToBounds()) {
+        val maxWPx = constraints.maxWidth
+        val textWPx = layout?.size?.width ?: 0
+        val overflowPx = (textWPx - maxWPx).coerceAtLeast(0)
+        if (overflowPx <= 0) {
+            Text(
+                text = text,
+                style = style,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                onTextLayout = { layout = it },
+            )
+        } else {
+            val anim = remember(text, overflowPx) { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(text, overflowPx) {
+                while (true) {
+                    anim.snapTo(0f)
+                    kotlinx.coroutines.delay(1800)
+                    anim.animateTo(
+                        -overflowPx.toFloat(),
+                        androidx.compose.animation.core.tween(
+                            (overflowPx * 14).coerceIn(1200, 10000),
+                            easing = androidx.compose.animation.core.LinearEasing,
+                        ),
+                    )
+                    kotlinx.coroutines.delay(600)
+                }
+            }
+            Text(
+                text = text,
+                style = style,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                onTextLayout = { layout = it },
+                modifier = Modifier.graphicsLayer { translationX = anim.value },
+            )
+        }
+    }
+}
 
 @Composable
 fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
@@ -163,7 +225,15 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
     // guarded by mediaId so a stale snapshot never labels the wrong song.
     val nerd by com.music.bitchord.data.NerdStats.current.collectAsState()
     val nerdForSong = nerd?.takeIf { it.mediaId == song.videoId }
-    val chipText = remember(nerdForSong) { formatChipText(nerdForSong) }
+    val chipContext = androidx.compose.ui.platform.LocalContext.current
+    val showFormatChip = remember {
+        chipContext
+            .getSharedPreferences("pixchord_setup", android.content.Context.MODE_PRIVATE)
+            .getBoolean("show_format_chip", true)
+    }
+    val chipText = remember(nerdForSong, showFormatChip) {
+        if (showFormatChip) formatChipText(nerdForSong) else null
+    }
 
     // Favorite (PixelPlayerOSS BottomToggleRow third segment): online
     // tracks rate on the YouTube account; local files like into the local
@@ -205,6 +275,18 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
     val artworkTap = remember {
         context.getSharedPreferences("pixchord_setup", android.content.Context.MODE_PRIVATE)
             .getString("player_artwork_tap", "lyrics") ?: "lyrics"
+    }
+    var showProvider by remember { mutableStateOf(false) }
+    var providerPref by remember {
+        mutableStateOf(
+            context.getSharedPreferences("pixchord_setup", android.content.Context.MODE_PRIVATE)
+                .getString("lyrics_provider", "AUTO") ?: "AUTO",
+        )
+    }
+    val selectProvider: (String) -> Unit = { name ->
+        providerPref = name
+        context.getSharedPreferences("pixchord_setup", android.content.Context.MODE_PRIVATE)
+            .edit().putString("lyrics_provider", name).apply()
     }
     val shareSong = {
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -313,6 +395,17 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
                             shareSong()
                         },
                     )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "Lyrics provider: " + if (providerPref == "AUTO") "Auto" else providerPref,
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            showProvider = true
+                        },
+                    )
                 }
             }
         }
@@ -321,31 +414,89 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(vertical = 12.dp),
+                .padding(vertical = 12.dp)
+                // Swipe down on the stage (not while the lyrics list owns
+                // the gesture) collapses the player back to the mini bar.
+                .pointerInput(showLyrics, showInfo, onClose) {
+                    if (!showLyrics && !showInfo) {
+                        var total = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { total = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                total += dragAmount
+                                if (total > 180f) {
+                                    change.consume()
+                                    onClose()
+                                }
+                            },
+                            onDragEnd = { total = 0f },
+                            onDragCancel = { total = 0f },
+                        )
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             if (showInfo) {
                 TrackInfoPanel(song = song, nerd = nerdForSong, durationMs = durationMs, onClose = { showInfo = false })
-            } else if (showLyrics) {
-                PlayerLyrics(song = song, positionMs = posMs, durationMs = durationMs, isPlaying = state.isPlaying)
             } else {
-                AsyncImage(
-                    model = song.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(chipBg)
-                        .clickable {
-                            when (artworkTap) {
-                                "info" -> showInfo = true
-                                "none" -> Unit
-                                else -> showLyrics = true
-                            }
-                        },
+                // Opening lyrics blurs the artwork gradually behind them
+                // (smooth fade, no hard swap).
+                val blurDp by animateDpAsState(
+                    if (showLyrics) 18.dp else 0.dp,
+                    androidx.compose.animation.core.tween(450),
+                    label = "artBlur",
                 )
+                val scrimAlpha by animateFloatAsState(
+                    if (showLyrics) 0.45f else 0f,
+                    androidx.compose.animation.core.tween(450),
+                    label = "lyricsScrim",
+                )
+                var lyricsComposed by remember { mutableStateOf(false) }
+                LaunchedEffect(showLyrics) {
+                    if (showLyrics) {
+                        lyricsComposed = true
+                    } else {
+                        kotlinx.coroutines.delay(450)
+                        lyricsComposed = false
+                    }
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AsyncImage(
+                        model = song.thumbnailUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(chipBg)
+                            .blur(blurDp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+                            .clickable(enabled = !showLyrics) {
+                                when (artworkTap) {
+                                    "info" -> showInfo = true
+                                    "none" -> Unit
+                                    else -> showLyrics = true
+                                }
+                            },
+                    )
+                    if (scrimAlpha > 0.01f) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = scrimAlpha)),
+                        )
+                    }
+                    if (lyricsComposed) {
+                        PlayerLyrics(
+                            song = song,
+                            positionMs = posMs,
+                            durationMs = durationMs,
+                            isPlaying = state.isPlaying,
+                            providerName = providerPref,
+                            onSeek = { controller?.seekTo(it); controller?.play() },
+                        )
+                    }
+                }
             }
         }
 
@@ -371,21 +522,19 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(
+                MarqueeText(
                     text = song.title,
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
                     color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (song.artist.isNotBlank()) {
-                    Text(
+                    MarqueeText(
                         text = song.artist,
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -444,52 +593,77 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             val shuffled = controller?.shuffleModeEnabled == true
-            ToggleSegment(
-                modifier = Modifier.weight(1f),
-                active = shuffled,
-                activeBg = accent,
-                inactiveBg = Color.White.copy(alpha = 0.07f),
-                onClick = { controller?.toggleShuffle() },
+            ToggleButton(
+                checked = shuffled,
+                onCheckedChange = { controller?.toggleShuffle() },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp),
+                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = Color.White.copy(alpha = 0.07f),
+                    contentColor = Color.White,
+                    checkedContainerColor = accent,
+                    checkedContentColor = onAccent,
+                ),
+                elevation = null,
             ) {
                 Icon(
                     Icons.Rounded.Shuffle,
                     contentDescription = "Shuffle",
-                    tint = if (shuffled) onAccent else Color.White,
                 )
             }
             val repeatActive = state.repeatMode != Player.REPEAT_MODE_OFF
-            ToggleSegment(
-                modifier = Modifier.weight(1f),
-                active = repeatActive,
-                activeBg = lerp(accent, stageBg, 0.35f),
-                inactiveBg = Color.White.copy(alpha = 0.07f),
-                onClick = {
+            ToggleButton(
+                checked = repeatActive,
+                onCheckedChange = {
                     controller?.let {
-                        it.repeatMode = when (it.repeatMode) {
+                        val nextMode = when (it.repeatMode) {
                             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
                             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                             else -> Player.REPEAT_MODE_OFF
                         }
+                        it.repeatMode = nextMode
+                        // The service restores repeat from AppSettings on
+                        // prepare; persist here or the toggle unsticks itself.
+                        com.pixchord.data.settings.AppSettings.setRepeatMode(nextMode)
                     }
                 },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp),
+                shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = Color.White.copy(alpha = 0.07f),
+                    contentColor = Color.White,
+                    checkedContainerColor = lerp(accent, stageBg, 0.35f),
+                    checkedContentColor = Color.White,
+                ),
+                elevation = null,
             ) {
                 Icon(
                     if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = "Repeat",
-                    tint = if (repeatActive) Color.White else Color.White.copy(alpha = 0.85f),
                 )
             }
-            ToggleSegment(
-                modifier = Modifier.weight(1f),
-                active = liked,
-                activeBg = lerp(accent, Color.White, 0.18f),
-                inactiveBg = Color.White.copy(alpha = 0.07f),
-                onClick = toggleLike,
+            ToggleButton(
+                checked = liked,
+                onCheckedChange = { toggleLike() },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp),
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = Color.White.copy(alpha = 0.07f),
+                    contentColor = Color.White,
+                    checkedContainerColor = lerp(accent, Color.White, 0.18f),
+                    checkedContentColor = onAccent,
+                ),
+                elevation = null,
             ) {
                 Icon(
                     if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Favorite",
-                    tint = if (liked) onAccent else Color.White,
                 )
             }
         }
@@ -498,6 +672,17 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
 
     if (showCast) {
         CastDialog(onDismiss = { showCast = false })
+    }
+
+    if (showProvider) {
+        LyricsProviderDialog(
+            selected = providerPref,
+            onSelect = { name ->
+                selectProvider(name)
+                showProvider = false
+            },
+            onDismiss = { showProvider = false },
+        )
     }
 
     if (showQueue) {
@@ -512,11 +697,13 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
             onToggleShuffle = { controller?.toggleShuffle() },
             onCycleRepeat = {
                 controller?.let {
-                    it.repeatMode = when (it.repeatMode) {
+                    val nextMode = when (it.repeatMode) {
                         Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
                         Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                         else -> Player.REPEAT_MODE_OFF
                     }
+                    it.repeatMode = nextMode
+                    com.pixchord.data.settings.AppSettings.setRepeatMode(nextMode)
                 }
             },
             onDismiss = { showQueue = false },
@@ -555,8 +742,12 @@ private fun PlayerChipButton(
 }
 
 /**
- * PixelPlayer transport (AnimatedPlaybackControls): pressed pill expands,
- * neighbours compress; the play pill is taller and accent-filled.
+ * Transport row following PixelPlayerOSS AnimatedPlaybackControls: the
+ * tapped pill expands (weight 1.12) while its neighbours compress (0.72)
+ * for ~220ms. The play pill is taller (full 84dp row height) and filled
+ * with the artwork accent; skips are shorter muted pills. (The official
+ * ButtonGroup's stable API shapes/overflow behaviour differ from the
+ * separate-pill layout here, so this row stays custom per PixelPlayerOSS.)
  */
 @Composable
 private fun ExpressiveTransport(
@@ -570,8 +761,6 @@ private fun ExpressiveTransport(
     onNext: () -> Unit,
     onPlayPause: () -> Unit,
 ) {
-    // PixelPlayerOSS AnimatedPlaybackControls weight animation: the tapped
-    // pill expands while its neighbours compress, holding ~220ms.
     var tapped by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(tapped) {
         if (tapped != null) {
@@ -591,7 +780,6 @@ private fun ExpressiveTransport(
     val prevW by animateFloatAsState(targetFor(0), weightSpec, label = "prevW")
     val playW by animateFloatAsState(targetFor(1), weightSpec, label = "playW")
     val nextW by animateFloatAsState(targetFor(2), weightSpec, label = "nextW")
-    Spacer(Modifier.height(8.dp))
     Row(
         Modifier
             .fillMaxWidth()
@@ -599,90 +787,75 @@ private fun ExpressiveTransport(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
+        androidx.compose.material3.Button(
+            onClick = {
+                tapped = 0
+                onPrevious()
+            },
+            enabled = hasPrevious,
+            modifier = Modifier
                 .weight(prevW)
-                .height(64.dp)
-                .align(Alignment.CenterVertically)
-                .clip(RoundedCornerShape(36.dp))
-                .background(skipBg)
-                .clickable(enabled = hasPrevious) {
-                    tapped = 0
-                    onPrevious()
-                },
-            contentAlignment = Alignment.Center,
+                .height(64.dp),
+            shape = RoundedCornerShape(36.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = skipBg,
+                contentColor = onAccent,
+            ),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
         ) {
             Icon(
                 Icons.Rounded.SkipPrevious,
                 contentDescription = "Previous",
                 modifier = Modifier.size(32.dp),
-                tint = onAccent,
             )
         }
-        Box(
-            Modifier
+        androidx.compose.material3.Button(
+            onClick = {
+                tapped = 1
+                onPlayPause()
+            },
+            modifier = Modifier
                 .weight(playW)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(36.dp))
-                .background(accent)
-                .clickable {
-                    tapped = 1
-                    onPlayPause()
-                },
-            contentAlignment = Alignment.Center,
+                .fillMaxHeight(),
+            shape = RoundedCornerShape(36.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = accent,
+                contentColor = onAccent,
+            ),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
         ) {
             Icon(
                 if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
                 modifier = Modifier.size(36.dp),
-                tint = onAccent,
             )
         }
-        Box(
-            Modifier
+        androidx.compose.material3.Button(
+            onClick = {
+                tapped = 2
+                onNext()
+            },
+            enabled = hasNext,
+            modifier = Modifier
                 .weight(nextW)
-                .height(64.dp)
-                .align(Alignment.CenterVertically)
-                .clip(RoundedCornerShape(36.dp))
-                .background(skipBg)
-                .clickable(enabled = hasNext) {
-                    tapped = 2
-                    onNext()
-                },
-            contentAlignment = Alignment.Center,
+                .height(64.dp),
+            shape = RoundedCornerShape(36.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = skipBg,
+                contentColor = onAccent,
+            ),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
         ) {
             Icon(
                 Icons.Rounded.SkipNext,
                 contentDescription = "Next",
                 modifier = Modifier.size(32.dp),
-                tint = onAccent,
             )
         }
     }
 }
 
-/** One segment of PixelPlayerOSS BottomToggleRow. */
-@Composable
-private fun ToggleSegment(
-    modifier: Modifier = Modifier,
-    active: Boolean,
-    activeBg: Color,
-    inactiveBg: Color,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier
-            .height(54.dp)
-            .clip(RoundedCornerShape(50))
-            .background(if (active) activeBg else inactiveBg)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(content = { content() })
-    }
-}
-
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlayerScrubber(positionMs: Long, durationMs: Long, accent: Color, chipBg: Color, isPlaying: Boolean, chipText: String?, onSeek: (Long) -> Unit) {
     var scrubbing by remember { mutableStateOf(false) }
@@ -729,54 +902,34 @@ private fun PlayerScrubber(positionMs: Long, durationMs: Long, accent: Color, ch
                 },
         ) {
             val frac = if (durationMs > 0) (shown.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-            // Wavy active track (PixelPlayerOSS WavySliderExpressive): a sine
-            // wave that flows while playing and flattens when paused.
-            var phase by remember { mutableFloatStateOf(0f) }
-            var lastFrameNs by remember { mutableLongStateOf(0L) }
-            LaunchedEffect(isPlaying) {
-                while (isPlaying) {
-                    withFrameNanos { t ->
-                        val dt = if (lastFrameNs == 0L) 0f else (t - lastFrameNs) / 1e9f
-                        lastFrameNs = t
-                        phase += dt * 90f
-                    }
-                }
-            }
-            val ampDp by animateDpAsState(
-                if (isPlaying && !scrubbing) 4.dp else 0.dp,
-                androidx.compose.animation.core.tween(300),
-                label = "waveAmp",
+            // Official M3 Expressive wavy indicator — the same component
+            // PixelPlayerOSS wraps in WavySliderExpressive. The wave flows
+            // while playing and flattens when paused or scrubbing.
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val strokePx = with(density) { 4.dp.toPx() }
+            val gapPx = with(density) { 14.dp.toPx() }
+            val ampPx = with(density) { 4.dp.toPx() }
+            LinearWavyProgressIndicator(
+                progress = { frac },
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxWidth(),
+                color = accent,
+                trackColor = Color.White.copy(alpha = 0.18f),
+                stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                    strokePx,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                ),
+                trackStroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                    strokePx,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                ),
+                gapSize = 14.dp,
+                stopSize = 3.dp,
+                amplitude = { if (isPlaying && !scrubbing) ampPx else 0f },
+                wavelength = 36.dp,
+                waveSpeed = 18.dp,
             )
-            Canvas(Modifier.fillMaxSize()) {
-                val cy = size.height / 2f
-                val trackPx = 4.dp.toPx()
-                val wavelengthPx = 36.dp.toPx()
-                val ampPx = ampDp.toPx()
-                drawLine(
-                    Color.White.copy(alpha = 0.18f),
-                    androidx.compose.ui.geometry.Offset(0f, cy),
-                    androidx.compose.ui.geometry.Offset(size.width, cy),
-                    trackPx,
-                    androidx.compose.ui.graphics.StrokeCap.Round,
-                )
-                val activeW = size.width * frac
-                if (activeW > 0f) {
-                    val path = androidx.compose.ui.graphics.Path()
-                    fun waveY(x: Float): Float =
-                        cy + kotlin.math.sin((x + phase) / wavelengthPx * 2f * kotlin.math.PI.toFloat()) * ampPx
-                    var x = 0f
-                    path.moveTo(0f, waveY(0f))
-                    while (x < activeW) {
-                        x = minOf(x + 6f, activeW)
-                        path.lineTo(x, waveY(x))
-                    }
-                    drawPath(
-                        path,
-                        accent,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(trackPx, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                    )
-                }
-            }
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
@@ -908,6 +1061,15 @@ private fun CastDialog(onDismiss: () -> Unit) {
         title = { Text("Cast to") },
         text = {
             Column {
+                if (castState.casting) {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            com.pixchord.playback.cast.CastController.disconnect(true)
+                        },
+                    ) {
+                        Text("Disconnect from ${castState.connectedName}")
+                    }
+                }
                 if (!castState.supported) {
                     Text(
                         "Cast is not available on this device.",
@@ -1014,6 +1176,74 @@ private fun TrackInfoPanel(
             }
         }
     }
+}
+
+/**
+ * Lyrics provider picker, following BitChord's chooser: Auto asks every
+ * offered source; a green dot marks sources that can return word-level
+ * timings (LyricsSource.wordSynced) as well as line timings.
+ */
+@Composable
+private fun LyricsProviderDialog(
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Lyrics provider") },
+        text = {
+            Column {
+                val options: List<Triple<String, String, Boolean>> = listOf(
+                    Triple("AUTO", "Auto", true),
+                ) + com.music.bitchord.data.lyrics.LyricsSource.offered.map { src ->
+                    Triple(src.name, src.label, src.wordSynced)
+                }
+                options.forEach { (name, label, wordSynced) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(name) }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (wordSynced) {
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF5DBB4A)),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        } else {
+                            Spacer(Modifier.width(22.dp))
+                        }
+                        Column(
+                            Modifier.weight(1f),
+                        ) {
+                            Text(label, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (name == "AUTO") "Every provider, finest timing first"
+                                else com.music.bitchord.data.lyrics.LyricsSource.valueOf(name).detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (selected == name) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1149,20 +1379,34 @@ private fun QueueSheet(
 }
 
 @Composable
-private fun PlayerLyrics(song: Song, positionMs: Long, durationMs: Long, isPlaying: Boolean) {
+private fun PlayerLyrics(
+    song: Song,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    providerName: String = "AUTO",
+    onSeek: (Long) -> Unit = {},
+) {
     var lines by remember(song.videoId) { mutableStateOf<List<LyricLine>?>(null) }
     var failed by remember(song.videoId) { mutableStateOf(false) }
-    LaunchedEffect(song.videoId, durationMs > 0) {
+    var sourceLabel by remember(song.videoId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(song.videoId, durationMs > 0, providerName) {
         failed = false
+        val picked = if (providerName == "AUTO") null
+        else runCatching { com.music.bitchord.data.lyrics.LyricsSource.valueOf(providerName) }.getOrNull()
         val result = runCatching {
             LyricsRepository.lyrics(
                 videoId = song.videoId,
                 title = song.title,
                 artist = song.artist,
                 durationMs = durationMs.coerceAtLeast(0L),
-                // Keep searching past a merely line-synced answer for one
-                // with word timings (the sweep needs them).
-                prioritizeSyllableSync = true,
+                sources = picked?.let { setOf(it) }
+                    ?: com.pixchord.data.settings.AppSettings.lyricsSources.value,
+                order = picked?.let { listOf(it) }
+                    ?: com.pixchord.data.settings.AppSettings.lyricsSourceOrder.value,
+                // Auto keeps searching past a merely line-synced answer for
+                // one with word timings (the sweep needs them).
+                prioritizeSyllableSync = picked == null,
             )
         }.getOrNull()
         if (result == null) {
@@ -1170,6 +1414,7 @@ private fun PlayerLyrics(song: Song, positionMs: Long, durationMs: Long, isPlayi
             lines = emptyList()
         } else {
             lines = result.lines
+            sourceLabel = result.source.label
         }
     }
 
@@ -1198,25 +1443,38 @@ private fun PlayerLyrics(song: Song, positionMs: Long, durationMs: Long, isPlayi
                 // the viewport start; positive hid it above the top.)
                 runCatching { listState.scrollToItem(activeIndex, -260) }
             }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 24.dp),
-            ) {
-                itemsIndexed(current) { index, line ->
-                    if (!line.isGap) {
-                        LyricsLineText(
-                            line = line,
-                            nextTimeMs = current.getOrNull(index + 1)?.timeMs,
-                            distance = index - activeIndex,
-                            isActive = index == activeIndex,
-                            isPast = index < activeIndex,
-                            positionMs = positionMs,
-                            isPlaying = isPlaying,
-                        )
-                    } else {
-                        Spacer(Modifier.height(18.dp))
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 24.dp),
+                ) {
+                    itemsIndexed(current) { index, line ->
+                        if (!line.isGap) {
+                            LyricsLineText(
+                                line = line,
+                                nextTimeMs = current.getOrNull(index + 1)?.timeMs,
+                                distance = index - activeIndex,
+                                isActive = index == activeIndex,
+                                isPast = index < activeIndex,
+                                positionMs = positionMs,
+                                isPlaying = isPlaying,
+                                onSeek = onSeek,
+                            )
+                        } else {
+                            Spacer(Modifier.height(18.dp))
+                        }
                     }
+                }
+                sourceLabel?.let { label ->
+                    Text(
+                        text = "Lyrics by $label",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp),
+                    )
                 }
             }
         }
@@ -1285,6 +1543,7 @@ private fun LyricsLineText(
     isPast: Boolean,
     positionMs: Long,
     isPlaying: Boolean,
+    onSeek: (Long) -> Unit = {},
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val variant = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1317,7 +1576,7 @@ private fun LyricsLineText(
             style = textStyle,
             color = Color.White.copy(alpha = alpha),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = modifier,
+            modifier = modifier.clickable { onSeek(line.timeMs) },
         )
         return
     }
@@ -1376,7 +1635,35 @@ private fun LyricsLineText(
             }
         }
     }
-    Box(modifier) {
+    Box(
+        modifier.pointerInput(line, layout) {
+            // Tap anywhere on the sung line: seek to the tapped word
+            // (or the line start off-word).
+            detectTapGestures { off ->
+                val l = layout
+                if (l == null) {
+                    onSeek(line.timeMs)
+                } else {
+                    // Char index under the tap, via cursor rects (absolute
+                    // layout coordinates, alignment-safe).
+                    var idx = line.text.length
+                    for (i in 0..line.text.length) {
+                        val rect = l.getCursorRect(i)
+                        val lineTop = l.getLineTop(l.getLineForOffset(i))
+                        val lineBottom = l.getLineBottom(l.getLineForOffset(i))
+                        if (off.y in lineTop..lineBottom && off.x <= rect.right) {
+                            idx = i
+                            break
+                        }
+                    }
+                    val wi = line.words.indices.firstOrNull { w ->
+                        idx in (line.wordSpans.getOrNull(w) ?: IntRange.EMPTY)
+                    } ?: -1
+                    onSeek(line.words.getOrNull(wi)?.startMs ?: line.timeMs)
+                }
+            }
+        },
+    ) {
         Text(
             text = fullText,
             style = textStyle,

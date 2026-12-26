@@ -33,15 +33,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,13 +65,21 @@ import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
+import com.music.bitchord.data.model.toSong
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.delay
 
 @Composable
-fun SearchScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
-    var query by remember { mutableStateOf("") }
+fun SearchScreen(
+    onPlay: (List<Song>, Int) -> Unit = { _, _ -> },
+    onOpenBrowse: (String, String?) -> Unit = { _, _ -> },
+    initialQuery: String = "",
+) {
+    var query by remember { mutableStateOf(initialQuery) }
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank()) query = initialQuery
+    }
     var filter by remember { mutableStateOf(SearchFilter.ALL) }
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
@@ -76,6 +87,11 @@ fun SearchScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
     var moods by remember { mutableStateOf<List<MoodGenreSection>>(emptyList()) }
     var moodShelves by remember { mutableStateOf<List<HomeShelf>>(emptyList()) }
     var moodTitle by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val signedIn = remember {
+        com.pixchord.auth.AuthStore(context.applicationContext).isSignedIn
+    }
+    val recentHistory by com.pixchord.data.settings.SearchHistory.recent.collectAsState()
 
     LaunchedEffect(Unit) {
         moods = YtMusicRepository.moodAndGenres().getOrNull().orEmpty()
@@ -92,8 +108,32 @@ fun SearchScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
         loading = true
         error = null
         delay(400)
-        val result = YtMusicRepository.searchPage(q, filter)
-        result.onSuccess { results = it.rows }
+        // Signed-in searches go through the account (better ranking);
+        // anonymous otherwise.
+        val result = YtMusicRepository.searchPage(q, filter, anonymous = !signedIn)
+        result.onSuccess { page ->
+            com.pixchord.data.settings.SearchHistory.record(
+                com.music.bitchord.data.model.SearchHistoryEntity(
+                    id = "q:$q",
+                    title = q,
+                    subtitle = "Search",
+                    artworkUrl = null,
+                    entityType = com.music.bitchord.data.model.EntityType.TRACK,
+                ),
+            )
+            // Exact-phrase title matches first, then titles starting with
+            // the query; server order breaks the remaining ties.
+            val needle = q.lowercase()
+            fun rowTitle(row: SearchResult): String = when (row) {
+                is SearchResult.TopTrack -> row.song.title
+                is SearchResult.Track -> row.song.title
+                is SearchResult.Browse -> row.item.title
+            }
+            results = page.rows.sortedWith(
+                compareBy<SearchResult> { rowTitle(it).lowercase().contains(needle).not() }
+                    .thenBy { rowTitle(it).lowercase().startsWith(needle).not() },
+            )
+        }
             .onFailure { error = it.message ?: "Search failed" }
         loading = false
     }
@@ -117,6 +157,13 @@ fun SearchScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
             shape = MaterialTheme.shapes.extraLarge,
             placeholder = { Text("Search PixChord") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                    }
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
@@ -160,6 +207,91 @@ fun SearchScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
                 ) {
+                    if (moodTitle == null && recentHistory.isNotEmpty()) {
+                        item(key = "search-history") {
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Recent",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "Clear",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable {
+                                            com.pixchord.data.settings.SearchHistory.clear()
+                                        },
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                recentHistory.forEach { entity ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                val played = entity.toSong()
+                                                when {
+                                                    played != null -> onPlay(listOf(played), 0)
+                                                    entity.id.startsWith("q:") -> query = entity.title
+                                                    else -> onOpenBrowse(entity.id, entity.title)
+                                                }
+                                            }
+                                            .padding(vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (entity.artworkUrl != null) {
+                                            AsyncImage(
+                                                model = entity.artworkUrl,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                                            )
+                                        } else {
+                                            Box(
+                                                Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Search,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(14.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = entity.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (entity.subtitle.isNotBlank()) {
+                                                Text(
+                                                    text = entity.subtitle,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (moodTitle != null) {
                         item(key = "mood-selected") {
                             Text(
@@ -170,7 +302,7 @@ fun SearchScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
                             )
                         }
                         items(moodShelves.withIndex().toList(), key = { (index, _) -> "moodshelf-$index" }) { (_, shelf) ->
-                            MoodShelfShelf(shelf)
+                            MoodShelfShelf(shelf, onPlay, onOpenBrowse)
                         }
                     }
                     items(moods.withIndex().toList(), key = { (index, _) -> "mood-$index" }) { (_, section) ->
@@ -206,17 +338,41 @@ fun SearchScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(results, key = { resultKey(it) }) { result ->
-                    SearchResultRow(result) { song ->
-                        val songs = results.mapNotNull { row ->
-                            when (row) {
-                                is SearchResult.TopTrack -> row.song
-                                is SearchResult.Track -> row.song
-                                is SearchResult.Browse -> null
+                    SearchResultRow(
+                        result = result,
+                        onSongClick = { song ->
+                            com.pixchord.data.settings.SearchHistory.record(
+                                com.music.bitchord.data.model.SearchHistoryEntity(
+                                    id = song.videoId,
+                                    title = song.title,
+                                    subtitle = song.artist,
+                                    artworkUrl = song.thumbnailUrl,
+                                    entityType = com.music.bitchord.data.model.EntityType.TRACK,
+                                ),
+                            )
+                            val songs = results.mapNotNull { row ->
+                                when (row) {
+                                    is SearchResult.TopTrack -> row.song
+                                    is SearchResult.Track -> row.song
+                                    is SearchResult.Browse -> null
+                                }
                             }
-                        }
-                        val index = songs.indexOfFirst { it.videoId == song.videoId }
-                        if (index >= 0) onPlay(songs, index)
-                    }
+                            val index = songs.indexOfFirst { it.videoId == song.videoId }
+                            if (index >= 0) onPlay(songs, index)
+                        },
+                        onBrowseClick = { item ->
+                            com.pixchord.data.settings.SearchHistory.record(
+                                com.music.bitchord.data.model.SearchHistoryEntity(
+                                    id = item.browseId ?: return@SearchResultRow,
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    artworkUrl = item.thumbnailUrl,
+                                    entityType = com.music.bitchord.data.model.EntityType.OTHER,
+                                ),
+                            )
+                            item.browseId?.let { onOpenBrowse(it, item.title) }
+                        },
+                    )
                 }
             }
         }
@@ -244,12 +400,17 @@ private fun resultKey(result: SearchResult): String = when (result) {
 }
 
 @Composable
-private fun SearchResultRow(result: SearchResult, onSongClick: (Song) -> Unit = {}) {
+private fun SearchResultRow(
+    result: SearchResult,
+    onSongClick: (Song) -> Unit = {},
+    onBrowseClick: (com.music.bitchord.data.model.BrowseItem) -> Unit = {},
+) {
     val rowSong: Song? = when (result) {
         is SearchResult.TopTrack -> result.song
         is SearchResult.Track -> result.song
         is SearchResult.Browse -> null
     }
+    val browseItem: com.music.bitchord.data.model.BrowseItem? = (result as? SearchResult.Browse)?.item
     val (thumb, title, subtitle) = when (result) {
         is SearchResult.TopTrack -> Triple(
             result.song.thumbnailUrl,
@@ -270,7 +431,9 @@ private fun SearchResultRow(result: SearchResult, onSongClick: (Song) -> Unit = 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = rowSong != null) { rowSong?.let(onSongClick) }
+            .clickable(enabled = rowSong != null || browseItem?.browseId != null) {
+                if (rowSong != null) onSongClick(rowSong) else browseItem?.let(onBrowseClick)
+            }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -341,7 +504,11 @@ private fun MoodCard(mood: MoodGenre, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MoodShelfShelf(shelf: HomeShelf) {
+private fun MoodShelfShelf(
+    shelf: HomeShelf,
+    onPlay: (List<Song>, Int) -> Unit = { _, _ -> },
+    onOpenBrowse: (String, String?) -> Unit = { _, _ -> },
+) {
     Column {
         Text(
             text = shelf.title,
@@ -358,8 +525,31 @@ private fun MoodShelfShelf(shelf: HomeShelf) {
         }
         Spacer(Modifier.height(10.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(shelf.items.withIndex().toList(), key = { (index, _) -> "mood-item-$index" }) { (_, item) ->
-                Column(Modifier.width(160.dp)) {
+            items(shelf.items.withIndex().toList(), key = { (index, _) -> "mood-item-$index" }) { (index, item) ->
+                Column(
+                    Modifier
+                        .width(160.dp)
+                        .clickable(enabled = item.videoId != null || item.browseId != null) {
+                            val playable = shelf.items.mapNotNull { entry ->
+                                entry.videoId?.let { id ->
+                                    Song(
+                                        videoId = id,
+                                        title = entry.title,
+                                        artist = entry.subtitle,
+                                        thumbnailUrl = entry.thumbnailUrl,
+                                        isVideo = entry.isVideo,
+                                    )
+                                }
+                            }
+                            val startIndex = playable.indexOfFirst { it.videoId == item.videoId }
+                            val moodBrowseId = item.browseId
+                            if (item.videoId != null && startIndex >= 0) {
+                                onPlay(playable, startIndex)
+                            } else if (moodBrowseId != null) {
+                                onOpenBrowse(moodBrowseId, item.title)
+                            }
+                        },
+                ) {
                     AsyncImage(
                         model = item.thumbnailUrl,
                         contentDescription = null,

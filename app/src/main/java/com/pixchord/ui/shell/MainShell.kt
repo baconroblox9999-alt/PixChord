@@ -67,7 +67,10 @@ import com.music.bitchord.data.model.Song
 import com.pixchord.R
 import com.pixchord.playback.playSongs
 import com.pixchord.playback.rememberMediaController
+import com.pixchord.ui.browse.PlaylistScreen
 import com.pixchord.ui.home.HomeScreen
+import com.pixchord.ui.library.LibraryScreen
+import com.pixchord.ui.settings.SettingsScreen
 import com.pixchord.ui.player.FullPlayer
 import com.pixchord.ui.player.MiniPlayer
 import com.pixchord.ui.search.SearchScreen
@@ -77,6 +80,14 @@ import kotlinx.coroutines.launch
 fun MainShell() {
     var tab by remember { mutableIntStateOf(0) }
     var playerOpen by remember { mutableStateOf(false) }
+    var browseRequest by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var settingsPage by remember { mutableStateOf<String?>(null) }
+    var showAccount by remember { mutableStateOf(false) }
+    var searchPresetQuery by remember { mutableStateOf("") }
+    val onOpenBrowse: (String, String?) -> Unit = { browseId, title ->
+        browseRequest = browseId to title
+    }
     // Player pass (Step C2): one MediaController for the shell, created by
     // the ported engine binding. Taps in Home/Search hand it a queue.
     val controller = rememberMediaController()
@@ -99,12 +110,32 @@ fun MainShell() {
     // sanitizeNavBarCornerRadius, range 0..60, default 32).
     // Compact (default) = floating pill above the gesture inset;
     // full-width = edge-to-edge bar. Toggles land in Settings (next pass).
+    // Whole-app artwork tint (Metrolist-style): while a track plays, the
+    // shell's containers lean toward its cover palette.
+    val shellPlayerState = com.pixchord.playback.rememberPlayerState(controller)
+    val shellTint = com.pixchord.ui.player.rememberArtworkTint(shellPlayerState.song?.thumbnailUrl)
+    val baseScheme = MaterialTheme.colorScheme
+    val shellScheme = if (shellTint != null) {
+        baseScheme.copy(
+            primary = androidx.compose.ui.graphics.lerp(shellTint, androidx.compose.ui.graphics.Color.White, 0.35f),
+            primaryContainer = androidx.compose.ui.graphics.lerp(baseScheme.primaryContainer, shellTint, 0.45f),
+            secondaryContainer = androidx.compose.ui.graphics.lerp(baseScheme.secondaryContainer, shellTint, 0.35f),
+            surfaceContainer = androidx.compose.ui.graphics.lerp(baseScheme.surfaceContainer, shellTint, 0.22f),
+            surfaceContainerLow = androidx.compose.ui.graphics.lerp(baseScheme.surfaceContainerLow, shellTint, 0.22f),
+            surfaceContainerHigh = androidx.compose.ui.graphics.lerp(baseScheme.surfaceContainerHigh, shellTint, 0.22f),
+            surfaceContainerHighest = androidx.compose.ui.graphics.lerp(baseScheme.surfaceContainerHighest, shellTint, 0.22f),
+        )
+    } else {
+        baseScheme
+    }
     val context = LocalContext.current
     val prefs = remember {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
-    val navStyle = remember { prefs.getString(KEY_NAV_STYLE, NAV_COMPACT) ?: NAV_COMPACT }
-    val navRadius = remember { prefs.getInt(KEY_NAV_RADIUS, 32).coerceIn(0, 60) }
+    var navStyle by remember {
+        mutableStateOf(prefs.getString(KEY_NAV_STYLE, NAV_COMPACT) ?: NAV_COMPACT)
+    }
+    var navRadius by remember { mutableIntStateOf(prefs.getInt(KEY_NAV_RADIUS, 32).coerceIn(0, 60)) }
     val navItems: @Composable RowScope.() -> Unit = {
         NavigationBarItem(
             selected = tab == 0,
@@ -126,6 +157,7 @@ fun MainShell() {
         )
     }
     Box(Modifier.fillMaxSize()) {
+    MaterialTheme(colorScheme = shellScheme) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -168,12 +200,98 @@ fun MainShell() {
                 .padding(padding),
         ) {
             when (tab) {
-                0 -> HomeScreen(onPlay = onPlay)
-                1 -> SearchScreen(onPlay = onPlay)
-                else -> LibraryPlaceholder()
+                0 -> HomeScreen(
+                    onPlay = onPlay,
+                    onOpenBrowse = onOpenBrowse,
+                    onOpenHistory = { tab = 1 },
+                    onOpenListenTogether = {
+                        settingsPage = "listen-together"
+                        showSettings = true
+                    },
+                    onOpenAccount = { showAccount = true },
+                )
+                1 -> SearchScreen(
+                    onPlay = onPlay,
+                    onOpenBrowse = onOpenBrowse,
+                    initialQuery = searchPresetQuery,
+                )
+                else -> LibraryScreen(
+                    onPlay = onPlay,
+                    onOpenBrowse = onOpenBrowse,
+                    onOpenSettings = {
+                        settingsPage = null
+                        showSettings = true
+                    },
+                )
             }
         }
     }
+    }
+    if (showSettings) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            SettingsScreen(
+                initialPage = settingsPage,
+                navStyle = navStyle,
+                navRadius = navRadius,
+                onNavStyleChange = { value ->
+                    navStyle = value
+                    prefs.edit().putString(KEY_NAV_STYLE, value).apply()
+                },
+                onNavRadiusChange = { value ->
+                    navRadius = value
+                    prefs.edit().putInt(KEY_NAV_RADIUS, value).apply()
+                },
+                onBack = { showSettings = false },
+            )
+        }
+    }
+
+    if (showAccount) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            com.pixchord.ui.account.AccountScreen(
+                onBack = { showAccount = false },
+                onOpenSettings = {
+                    showAccount = false
+                    settingsPage = null
+                    showSettings = true
+                },
+                onOpenHistory = {
+                    showAccount = false
+                    tab = 1
+                },
+                onPlay = onPlay,
+                onOpenBrowse = onOpenBrowse,
+                onSearchQuery = { preset ->
+                    showAccount = false
+                    tab = 1
+                    searchPresetQuery = preset
+                },
+            )
+        }
+    }
+
+    // Browsed playlist/album/artist page, above the tabs.
+    browseRequest?.let { (browseId, browseTitle) ->
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            PlaylistScreen(
+                browseId = browseId,
+                fallbackTitle = browseTitle,
+                fallbackThumb = null,
+                onBack = { browseRequest = null },
+                onPlay = onPlay,
+            )
+        }
+    }
+
     // Full player overlay: PixelPlay-style sheet animation — the player
     // rises from the mini bar (observed on device) and sinks back into it.
     AnimatedVisibility(

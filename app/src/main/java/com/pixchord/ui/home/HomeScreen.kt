@@ -33,10 +33,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,33 +66,86 @@ import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.Song
 
 @Composable
-fun HomeScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
+fun HomeScreen(
+    onPlay: (List<Song>, Int) -> Unit = { _, _ -> },
+    onOpenBrowse: (String, String?) -> Unit = { _, _ -> },
+    onOpenHistory: () -> Unit = {},
+    onOpenListenTogether: () -> Unit = {},
+    onOpenAccount: () -> Unit = {},
+) {
     var feed by remember { mutableStateOf<HomeFeed?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var selectedChipParams by remember { mutableStateOf<String?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
+    var continuation by remember { mutableStateOf<String?>(null) }
+    var loadingMore by remember { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     LaunchedEffect(selectedChipParams, reloadTick) {
         loading = true
         error = null
         val result = YtMusicRepository.home(selectedChipParams)
-        result.onSuccess { feed = it }
+        result.onSuccess {
+            feed = it
+            continuation = it.continuation
+        }
             .onFailure { error = it.message ?: "Failed to load home" }
         loading = false
     }
 
+    // Infinite home: near the end of the shelf list, fetch the next
+    // continuation page and append its shelves (Metrolist behaviour).
+    val shouldLoadMore by remember(listState, continuation, loadingMore) {
+        androidx.compose.runtime.derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            continuation != null && !loadingMore && info.totalItemsCount > 0 &&
+                lastVisible >= info.totalItemsCount - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMore) {
+        if (!shouldLoadMore) return@LaunchedEffect
+        val token = continuation ?: return@LaunchedEffect
+        loadingMore = true
+        YtMusicRepository.moreHome(token).onSuccess { more ->
+            val currentFeed = feed
+            if (currentFeed != null) {
+                feed = currentFeed.copy(
+                    shelves = currentFeed.shelves + more.shelves,
+                    continuation = more.continuation,
+                )
+                continuation = more.continuation
+            }
+        }
+        loadingMore = false
+    }
+
     Column(Modifier.fillMaxSize()) {
-        // Metrolist-style top row: search pill that jumps to the Search tab.
+        // Metrolist-style top row: title at the start, history / listen
+        // together / account actions at the end.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // PixChord: no search pill on Home — search lives only in its
-            // own tab (PixelPlayer layout).
-            EqualizerMark()
+            Text(
+                text = androidx.compose.ui.res.stringResource(com.pixchord.R.string.tab_home),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onOpenHistory) {
+                Icon(Icons.Rounded.History, contentDescription = "History")
+            }
+            IconButton(onClick = onOpenListenTogether) {
+                Icon(Icons.Rounded.People, contentDescription = "Listen Together")
+            }
+            IconButton(onClick = onOpenAccount) {
+                Icon(Icons.Rounded.AccountCircle, contentDescription = "Account")
+            }
         }
 
         val current = feed
@@ -130,7 +187,11 @@ fun HomeScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
                                         if (selected) MaterialTheme.colorScheme.secondaryContainer
                                         else MaterialTheme.colorScheme.surfaceContainer,
                                     )
-                                    .clickable { selectedChipParams = chip.params }
+                                    .clickable {
+                                        // Tapping the active mood chip again
+                                        // clears the filter back to the feed.
+                                        selectedChipParams = if (selected) null else chip.params
+                                    }
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                             ) {
                                 Text(
@@ -145,11 +206,23 @@ fun HomeScreen(onPlay: (List<Song>, Int) -> Unit = { _, _ -> }) {
                     }
                 }
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
-                    items(current.shelves.withIndex().toList(), key = { (index, _) -> "shelf-$index" }) { (_, shelf) ->
-                        HomeShelfSection(shelf, onPlay)
+                    items(current.shelves.withIndex().toList(), key = { (index, _) -> "shelf-$index" }) { (index, shelf) ->
+                        if (index == 0 && shelf.layout == ShelfLayout.LIST) {
+                            QuickPicksGrid(shelf, onPlay, onOpenBrowse)
+                        } else {
+                            HomeShelfSection(shelf, onPlay, onOpenBrowse)
+                        }
+                    }
+                    if (loadingMore) {
+                        item(key = "home-loading-more") {
+                            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
                     }
                 }
             }
@@ -182,8 +255,123 @@ private fun playableIndexOf(shelf: HomeShelf, itemIndex: Int): Int? {
     return null
 }
 
+/**
+ * Quick picks grid (Metrolist: 3x3 square cards per page overlaid title,
+ * dot pager below), used for the first LIST shelf of the home feed.
+ */
 @Composable
-private fun HomeShelfSection(shelf: HomeShelf, onPlay: (List<Song>, Int) -> Unit) {
+private fun QuickPicksGrid(
+    shelf: HomeShelf,
+    onPlay: (List<Song>, Int) -> Unit,
+    onOpenBrowse: (String, String?) -> Unit,
+) {
+    Column(Modifier.padding(top = 18.dp)) {
+        Text(
+            text = shelf.title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        val pages = shelf.items.chunked(9)
+        val playable = playableSongs(shelf)
+        val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyRow(
+            state = rowState,
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(pages.size, key = { "qp-$it" }) { pageIndex ->
+                Column(
+                    Modifier.fillParentMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pages[pageIndex].chunked(3).forEach { rowItems ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowItems.forEach { item ->
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .clickable(enabled = item.videoId != null || item.browseId != null) {
+                                            val start = playable.indexOfFirst { it.videoId == item.videoId }
+                                            if (item.videoId != null && start >= 0) {
+                                                onPlay(playable, start)
+                                            } else {
+                                                item.browseId?.let { onOpenBrowse(it, item.title) }
+                                            }
+                                        },
+                                ) {
+                                    AsyncImage(
+                                        model = item.thumbnailUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.BottomStart)
+                                            .fillMaxWidth()
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                    listOf(
+                                                        androidx.compose.ui.graphics.Color.Transparent,
+                                                        androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f),
+                                                    ),
+                                                ),
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = androidx.compose.ui.graphics.Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
+        if (pages.size > 1) {
+            val page = rowState.firstVisibleItemIndex.coerceIn(0, pages.lastIndex)
+            Row(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                pages.indices.forEach { i ->
+                    Box(
+                        Modifier
+                            .size(if (i == page) 8.dp else 6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (i == page) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeShelfSection(
+    shelf: HomeShelf,
+    onPlay: (List<Song>, Int) -> Unit,
+    onOpenBrowse: (String, String?) -> Unit,
+) {
     Column(Modifier.padding(top = 18.dp)) {
         Text(
             text = shelf.title,
@@ -213,7 +401,12 @@ private fun HomeShelfSection(shelf: HomeShelf, onPlay: (List<Song>, Int) -> Unit
                 ) {
                     shelf.items.forEachIndexed { index, item ->
                         TrackListRow(item) {
-                            playableIndexOf(shelf, index)?.let { start -> onPlay(playableSongs(shelf), start) }
+                            val start = playableIndexOf(shelf, index)
+                            if (start != null) {
+                                onPlay(playableSongs(shelf), start)
+                            } else {
+                                item.browseId?.let { onOpenBrowse(it, item.title) }
+                            }
                         }
                     }
                 }
@@ -225,7 +418,12 @@ private fun HomeShelfSection(shelf: HomeShelf, onPlay: (List<Song>, Int) -> Unit
                 ) {
                     items(shelf.items.withIndex().toList(), key = { (index, _) -> "card-$index" }) { (index, item) ->
                         ShelfCard(item) {
-                            playableIndexOf(shelf, index)?.let { start -> onPlay(playableSongs(shelf), start) }
+                            val start = playableIndexOf(shelf, index)
+                            if (start != null) {
+                                onPlay(playableSongs(shelf), start)
+                            } else {
+                                item.browseId?.let { onOpenBrowse(it, item.title) }
+                            }
                         }
                     }
                 }
@@ -240,7 +438,7 @@ private fun ShelfCard(item: ShelfItem, onClick: () -> Unit = {}) {
     Column(
         Modifier
             .width(if (isVideo) 260.dp else 160.dp)
-            .clickable(enabled = item.videoId != null) { onClick() },
+            .clickable(enabled = item.videoId != null || item.browseId != null) { onClick() },
     ) {
         AsyncImage(
             model = item.thumbnailUrl,
@@ -278,7 +476,7 @@ private fun TrackListRow(item: ShelfItem, onClick: () -> Unit = {}) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = item.videoId != null) { onClick() }
+            .clickable(enabled = item.videoId != null || item.browseId != null) { onClick() }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -171,10 +171,15 @@ fun PixChordTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    // Settings → Appearance → Dynamic colour (default on).
+    val dynamicEnabled = androidx.compose.runtime.remember(context) {
+        context.getSharedPreferences("pixchord_setup", android.content.Context.MODE_PRIVATE)
+            .getBoolean("dynamic_color", true)
+    }
     val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && darkTheme ->
+        dynamicEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && darkTheme ->
             dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+        dynamicEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             dynamicLightColorScheme(context)
         darkTheme -> PixDarkColors
         else -> PixLightColors

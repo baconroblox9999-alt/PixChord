@@ -165,9 +165,9 @@ class PixChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // rather than waiting for the first song it would mix.
         com.pixchord.playback.karaoke.KaraokeDevice.install(this)
         com.pixchord.playback.smart.AutomixModels.install(this)
-        // Restores the addon token, so the first search after a process restart
-        // doesn't have to attest the device again.
-        com.pixchord.data.sources.addon.AddonAuth.init(this)
+        // AddonAuth is intentionally not initialised: PixChord ships without
+        // addon/module sources (Settings → Music Sources keeps YouTube
+        // Music, JioSaavn and local files only).
         // Before anything resolves a track: an addon with `checkValidLossless`
         // is gated on this, and the gate reads "no" until it has looked.
         com.pixchord.playback.audio.LosslessOutput.init(this)
