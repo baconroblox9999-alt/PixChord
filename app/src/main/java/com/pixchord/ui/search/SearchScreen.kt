@@ -198,9 +198,14 @@ fun SearchScreen(
                 CircularProgressIndicator()
             }
             error != null -> Text(
-                text = error ?: "",
+                text = if ((error ?: "").contains("403")) {
+                    "Search is unavailable right now. Sign in from Library and try again."
+                } else {
+                    (error ?: "").lineSequence().firstOrNull()?.take(160) ?: "Search failed"
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
             query.isBlank() -> {
                 LazyColumn(

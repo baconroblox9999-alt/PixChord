@@ -156,7 +156,7 @@ fun LibraryScreen(
         Spacer(Modifier.height(14.dp))
 
         when {
-            !signedIn -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            !signedIn && tab != 1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         Icons.Rounded.AccountCircle,
@@ -185,6 +185,38 @@ fun LibraryScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+            }
+            !signedIn -> {
+                // Songs tab while signed out: device music only.
+                LazyColumn(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+                ) {
+                    item(key = "local-header-signout") {
+                        SectionHeader("Local")
+                    }
+                    if (!localEnabled) {
+                        item(key = "local-off-signout") {
+                            EmptyNote("Local music is off in Settings → Music Sources.")
+                        }
+                    } else if (!hasLocalPermission) {
+                        item(key = "local-noperm-signout") {
+                            EmptyNote("Local music needs the music permission granted during setup.")
+                        }
+                    } else if (localSongs.isEmpty()) {
+                        item(key = "local-empty-signout") {
+                            EmptyNote("No songs found on this device.")
+                        }
+                    } else {
+                        items(localSongs, key = { "local-so-${it.localUri}" }) { song ->
+                            SongRow(song) {
+                                onPlay(localSongs, localSongs.indexOf(song))
+                            }
+                        }
                     }
                 }
             }

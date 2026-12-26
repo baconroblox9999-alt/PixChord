@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.async
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,11 +105,22 @@ fun HomeScreen(
                 lastVisible >= info.totalItemsCount - 3
         }
     }
+    var attemptedToken by remember { mutableStateOf<String?>(null) }
+    val loadScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(shouldLoadMore) {
         if (!shouldLoadMore) return@LaunchedEffect
         val token = continuation ?: return@LaunchedEffect
+        if (attemptedToken == token) return@LaunchedEffect
+        attemptedToken = token
         loadingMore = true
-        YtMusicRepository.moreHome(token).onSuccess { more ->
+        // Race the request against a UI deadline: the underlying call may
+        // not honour cancellation, but the spinner must stop on time and
+        // paging must not retry the same token forever.
+        val deferred = loadScope.async(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { YtMusicRepository.moreHome(token).getOrThrow() }.getOrNull()
+        }
+        val more = kotlinx.coroutines.withTimeoutOrNull(15_000) { deferred.await() }
+        if (more != null && continuation == token) {
             val currentFeed = feed
             if (currentFeed != null) {
                 feed = currentFeed.copy(
@@ -117,6 +129,9 @@ fun HomeScreen(
                 )
                 continuation = more.continuation
             }
+        } else {
+            // Stop paging instead of spinning on a failed continuation.
+            if (continuation == token) continuation = null
         }
         loadingMore = false
     }
@@ -211,7 +226,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
                     items(current.shelves.withIndex().toList(), key = { (index, _) -> "shelf-$index" }) { (index, shelf) ->
-                        if (index == 0 && shelf.layout == ShelfLayout.LIST) {
+                        if (index == 0) {
                             QuickPicksGrid(shelf, onPlay, onOpenBrowse)
                         } else {
                             HomeShelfSection(shelf, onPlay, onOpenBrowse)

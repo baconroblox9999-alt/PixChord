@@ -33,6 +33,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -146,10 +147,20 @@ internal fun MarqueeText(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    var layout by remember(text, style) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     BoxWithConstraints(modifier.clipToBounds()) {
         val maxWPx = constraints.maxWidth
-        val textWPx = layout?.size?.width ?: 0
+        // Intrinsic width with unbounded constraints (a laid-out Text
+        // reports the constrained width, hiding the overflow).
+        val textWPx = remember(text, style, measurer) {
+            measurer.measure(
+                androidx.compose.ui.text.AnnotatedString(text),
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+                constraints = androidx.compose.ui.unit.Constraints(maxWidth = Int.MAX_VALUE),
+            ).size.width
+        }
         val overflowPx = (textWPx - maxWPx).coerceAtLeast(0)
         if (overflowPx <= 0) {
             Text(
@@ -158,7 +169,6 @@ internal fun MarqueeText(
                 color = color,
                 maxLines = 1,
                 softWrap = false,
-                onTextLayout = { layout = it },
             )
         } else {
             val anim = remember(text, overflowPx) { androidx.compose.animation.core.Animatable(0f) }
@@ -182,7 +192,6 @@ internal fun MarqueeText(
                 color = color,
                 maxLines = 1,
                 softWrap = false,
-                onTextLayout = { layout = it },
                 modifier = Modifier.graphicsLayer { translationX = anim.value },
             )
         }
@@ -1193,7 +1202,7 @@ private fun LyricsProviderDialog(
         onDismissRequest = onDismiss,
         title = { Text("Lyrics provider") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 val options: List<Triple<String, String, Boolean>> = listOf(
                     Triple("AUTO", "Auto", true),
                 ) + com.music.bitchord.data.lyrics.LyricsSource.offered.map { src ->
