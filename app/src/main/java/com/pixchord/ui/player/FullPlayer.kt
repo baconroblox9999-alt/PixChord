@@ -448,53 +448,14 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
             if (showInfo) {
                 TrackInfoPanel(song = song, nerd = nerdForSong, durationMs = durationMs, onClose = { showInfo = false })
             } else {
-                // Opening lyrics blurs the artwork gradually behind them
-                // (smooth fade, no hard swap).
-                val blurDp by animateDpAsState(
-                    if (showLyrics) 18.dp else 0.dp,
-                    androidx.compose.animation.core.tween(450),
-                    label = "artBlur",
-                )
-                val scrimAlpha by animateFloatAsState(
-                    if (showLyrics) 0.45f else 0f,
-                    androidx.compose.animation.core.tween(450),
-                    label = "lyricsScrim",
-                )
+                // Lyrics shown directly over the player chip, no album art backdrop.
                 var lyricsComposed by remember { mutableStateOf(false) }
                 LaunchedEffect(showLyrics) {
                     if (showLyrics) {
                         lyricsComposed = true
-                    } else {
-                        kotlinx.coroutines.delay(450)
-                        lyricsComposed = false
                     }
                 }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    AsyncImage(
-                        model = song.thumbnailUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(chipBg)
-                            .blur(blurDp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
-                            .clickable(enabled = !showLyrics) {
-                                when (artworkTap) {
-                                    "info" -> showInfo = true
-                                    "none" -> Unit
-                                    else -> showLyrics = true
-                                }
-                            },
-                    )
-                    if (scrimAlpha > 0.01f) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = scrimAlpha)),
-                        )
-                    }
                     if (lyricsComposed) {
                         PlayerLyrics(
                             song = song,
@@ -503,6 +464,15 @@ fun FullPlayer(controller: MediaController?, onClose: () -> Unit) {
                             isPlaying = state.isPlaying,
                             providerName = providerPref,
                             onSeek = { controller?.seekTo(it); controller?.play() },
+                        )
+                    }
+                    // Static fallback when lyrics not available
+                    if (!lyricsComposed) {
+                        Text(
+                            text = "No lyrics found for this song.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Center),
                         )
                     }
                 }
@@ -1585,40 +1555,23 @@ private fun LyricsLineText(
             style = textStyle,
             color = Color.White.copy(alpha = alpha),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            overflow = TextOverflow.Ellipsis,
             modifier = modifier.clickable { onSeek(line.timeMs) },
         )
         return
     }
 
     var layout by remember(line.timeMs, fullText) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
-    // The sweep edge runs on a per-frame clock anchored at the last player
-    // tick: tweening between the ~2Hz position reports made the edge speed
-    // pulse at every tick (visible judder). Extrapolating from the tick at
-    // display rate keeps the wipe at one constant speed.
-    var tickPosMs by remember(line.timeMs, fullText) { mutableFloatStateOf(positionMs.toFloat()) }
-    var tickNanos by remember(line.timeMs, fullText) { mutableLongStateOf(System.nanoTime()) }
-    LaunchedEffect(positionMs) {
-        tickPosMs = positionMs.toFloat()
-        tickNanos = System.nanoTime()
-    }
-    var frameNanos by remember(line.timeMs, fullText) { mutableLongStateOf(System.nanoTime()) }
-    LaunchedEffect(line.timeMs, fullText) {
-        while (true) {
-            withFrameNanos { frameNanos = it }
-        }
-    }
-    val displayMs = if (isPlaying) {
-        tickPosMs + ((frameNanos - tickNanos) / 1_000_000f).coerceAtLeast(0f)
-    } else {
-        tickPosMs
-    }
+    // Sweep position: use positionMs directly — avoids frame extrapolation
+    // (withFrameNanos loop) that caused visible judder at ~2Hz player ticks.
+    val sweepPosMs = if (isPlaying) positionMs else line.timeMs
     val sweepModifier = Modifier.drawWithContent {
         val l = layout
         if (l == null) {
             drawContent()
             return@drawWithContent
         }
-        val revealed = revealedCharsFor(line, nextTimeMs, displayMs.toLong().coerceAtMost(nextTimeMs ?: Long.MAX_VALUE))
+        val revealed = revealedCharsFor(line, nextTimeMs, sweepPosMs.coerceAtMost(nextTimeMs ?: Long.MAX_VALUE))
         if (revealed <= 0f) return@drawWithContent
         val len = l.layoutInput.text.length
         if (revealed >= len.toFloat()) {

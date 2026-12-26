@@ -4,7 +4,7 @@
 - [x] Tìm repo: D:\AndroidStudioProjects\MyApplication (.git tồn tại)
 - [x] Kiểm tra git status, branch rebuild/1.3.3-alpha, commit 61b9008 (HEAD)
 - [x] Xem commit dc608af, fc95106, 9e0a7d4 (tất cả đều trên branch rebuild/1.3.3-alpha)
-- [x] Xem diff SettingsScreen.kt (đã sửa: animation, color/icon cho các tab, about page hoàn thiện)
+- [x] Xem diff SettingsScreen.kt (đã sửa: animation, color, icon updates, About page hoàn thiện)
 - [x] Build thành công (gradle assembleDebug)
 
 ## Cần làm tiếp (✗)
